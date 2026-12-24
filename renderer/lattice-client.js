@@ -2129,7 +2129,8 @@
 
     function patchConvRow(row, conv, { scope, projectId = '', spaceId = '', topicId = '', fromActiveZone = false, activeCid = '' }) {
       const isSelected = Boolean(activeCid && conv.cascadeId === activeCid);
-      const timeStr = !conv.running ? Ui.formatRelativeTime(conv.updatedAt, tr('common.now')) : '';
+      const showUnreadDot = conv.status === 'unread';
+      const timeStr = !conv.running && !showUnreadDot ? Ui.formatRelativeTime(conv.updatedAt, tr('common.now')) : '';
       const titleText = conv.title || tr('common.untitled');
       const parts = row.__ltParts;
 

@@ -2231,6 +2231,7 @@ test('Running shine ring starts blue-dominant, ramps heat over time up to 1.00, 
   const convergingDot = freshRow?.querySelector('.lt-glow-dot');
   assert.ok(String(exitingRing?.className || '').includes('is-exiting'), 'completed conversation should play right-converging exit animation on shine ring');
   assert.ok(String(convergingDot?.className || '').includes('is-converging'), 'unread dot should play converging pop-in animation');
+  assert.equal(freshRow?.__ltParts?.metaTextEl, null, 'relative updated time should be hidden while unread dot is shown');
 
   client.teardown();
 });
