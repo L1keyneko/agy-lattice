@@ -2899,6 +2899,14 @@ test('Auto-sorting (active float, Stick, Pin) triggers FLIP float-up animation w
   assert.equal(hasCls(c1AfterPin, 'lt-sort-float-up'), true, 'pinned conversation should float up into Pinned section');
   assert.ok(parseFloat(c1AfterPin.style['--lt-float-dy']) > 0);
 
+  // 3.5 折叠再展开 Pinned L0 分区：不应多播一次上浮入场或排序动画
+  client.dispatchPatch({ type: 'setCollapsed', targetType: 'section', id: 'pinned', collapsed: true });
+  client.dispatchPatch({ type: 'setCollapsed', targetType: 'section', id: 'pinned', collapsed: false });
+  const c1AfterPinnedExpand = getRow('c1');
+  assert.equal(hasCls(c1AfterPinnedExpand, 'lt-sort-float-enter'), false, 'expanding Pinned L0 should not play float-enter');
+  assert.equal(hasCls(c1AfterPinnedExpand, 'lt-sort-float-up'), false, 'expanding Pinned L0 should not play float-up');
+  assert.equal(hasCls(c1AfterPinnedExpand, 'lt-sort-shift'), false, 'expanding Pinned L0 should not play shift');
+
   // 4. 折叠上方工作区 p1：下方工作区 p2 序位未变，不应误触上浮或让位动效
   client.dispatchPatch({ type: 'setCollapsed', targetType: 'project', id: 'p1', collapsed: true });
   const p2Node = rootEl.querySelector('.lt-node[data-lt-node-key="project:p2"]');

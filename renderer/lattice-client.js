@@ -57,6 +57,7 @@
     let suppressNextSortAnim = false;
     let activeZoneInitialized = false;
     let activeZoneWasCollapsed = Boolean(settings.activeConversations?.collapsed);
+    let pinnedSectionWasCollapsed = Boolean(state.sectionCollapsed?.pinned);
     let mainRefs = null;
     let activeRefs = null;
     let lastTakeoverActive = false;
@@ -425,6 +426,7 @@
       lastMainStructSig = '';
       activeZoneInitialized = false;
       activeZoneWasCollapsed = Boolean(settings.activeConversations?.collapsed);
+      pinnedSectionWasCollapsed = Boolean(state.sectionCollapsed?.pinned);
       mainRefs = null;
       activeRefs = null;
       lastTakeoverActive = false;
@@ -3262,6 +3264,9 @@
       syncActiveZone(activeResult, activeCid, sidebarEl);
 
       // 5. 渲染 L0-L4 项目区（结构未变时原地 Patch 零重建；结构变更时复用已有会话行节点）
+      const pinnedCollapsed = Boolean(vm.pinned.collapsed);
+      const pinnedJustExpanded = pinnedSectionWasCollapsed && !pinnedCollapsed;
+      pinnedSectionWasCollapsed = pinnedCollapsed;
       let rootEl = doc.getElementById(ROOT_ID);
       const rootAttached = Boolean(rootEl && rootEl.parentNode === sidebarEl);
       const mainStructSig = computeMainStructSig(vm, searchQuery);
@@ -3443,7 +3448,7 @@
         const nextMainRects = captureMainSortSnapshot(rootEl);
         applySortFloatAnimations(prevMainRects, nextMainRects, {
           enterParentKeys: new Set(['section:pinned']),
-          allowEnter: rootAttached,
+          allowEnter: rootAttached && !pinnedJustExpanded,
         });
       }
       suppressNextSortAnim = false;
