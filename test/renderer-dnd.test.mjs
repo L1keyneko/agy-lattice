@@ -3099,3 +3099,189 @@ test('Manual DnD pulls out cloned title/expanded-branch card with grab-point anc
 
   ctrl.destroy();
 });
+
+test('Pin Project via shared native onTogglePin (even when off-screen) moves project into L0 Pinned and restores to Space on Unpin', async () => {
+  const { doc, sidebar } = createMiniDom();
+  const win = {
+    document: doc,
+    innerWidth: 1280,
+    innerHeight: 800,
+    location: { pathname: '/' },
+    addEventListener: () => {},
+    removeEventListener: () => {},
+    setTimeout,
+    clearTimeout,
+    setInterval: () => 1,
+    clearInterval: () => {},
+    requestAnimationFrame: (fn) => setTimeout(fn, 0),
+    cancelAnimationFrame: (id) => clearTimeout(id),
+    MutationObserver: class {
+      observe() {}
+      disconnect() {}
+    },
+  };
+
+  // 模拟真实 Antigravity React 闭包语义：每次状态变更重新生成捕获最新 pinnedIds 快照的 onTogglePin 闭包，
+  // 且当项目 p1 被 Pin 移出普通列表 DOM 视口后，仅活着的兄弟行 p3 上有最新闭包。
+  // 若误用了 p1 置顶前缓存的过期闭包（snapshot 不含 p1），取消置顶会错误执行重加！
+  let pinnedIds = [];
+  const toggledIds = [];
+  const makeClosuredTogglePin = (snapshot) => (pid) => {
+    toggledIds.push(pid);
+    const wasPinned = snapshot.includes(pid);
+    pinnedIds = wasPinned ? pinnedIds.filter((x) => x !== pid) : (pinnedIds.includes(pid) ? pinnedIds : [...pinnedIds, pid]);
+    syncNativeDomFibers();
+  };
+
+  const nativeRowP1 = doc.createElement('div');
+  nativeRowP1.setAttribute('data-sidebar-section-drop-id', 'p1');
+  const nativeHeaderP1 = doc.createElement('div');
+  nativeHeaderP1.setAttribute('data-testid', 'project-header');
+  const nativeBtnP1 = doc.createElement('button');
+  nativeBtnP1.setAttribute('aria-haspopup', 'menu');
+  nativeHeaderP1.appendChild(nativeBtnP1);
+  nativeRowP1.appendChild(nativeHeaderP1);
+  sidebar.appendChild(nativeRowP1);
+
+  const nativeRowP3 = doc.createElement('div');
+  nativeRowP3.setAttribute('data-sidebar-section-drop-id', 'p3');
+  const nativeHeaderP3 = doc.createElement('div');
+  nativeHeaderP3.setAttribute('data-testid', 'project-header');
+  const nativeBtnP3 = doc.createElement('button');
+  nativeBtnP3.setAttribute('aria-haspopup', 'menu');
+  nativeHeaderP3.appendChild(nativeBtnP3);
+  nativeRowP3.appendChild(nativeHeaderP3);
+  sidebar.appendChild(nativeRowP3);
+
+  function syncNativeDomFibers() {
+    const freshToggle = makeClosuredTogglePin([...pinnedIds]);
+    // 模拟 p1 被 Pin 后移出原生普通列表（从 DOM 移除）
+    if (pinnedIds.includes('p1')) {
+      if (nativeRowP1.parentNode) nativeRowP1.remove();
+    } else if (!nativeRowP1.parentNode) {
+      sidebar.appendChild(nativeRowP1);
+    }
+    if (nativeRowP1.parentNode) {
+      nativeBtnP1.__reactFiber$test = {
+        memoizedProps: { onPinClick: () => freshToggle('p1'), isPinned: pinnedIds.includes('p1') },
+        return: { memoizedProps: { projectId: 'p1', isPinned: pinnedIds.includes('p1'), onTogglePin: freshToggle }, return: null },
+      };
+    }
+    nativeBtnP3.__reactFiber$test = {
+      memoizedProps: { onPinClick: () => freshToggle('p3'), isPinned: pinnedIds.includes('p3') },
+      return: { memoizedProps: { projectId: 'p3', isPinned: pinnedIds.includes('p3'), onTogglePin: freshToggle }, return: null },
+    };
+  }
+  syncNativeDomFibers();
+
+  const hostStore = {
+    getState: () => ({
+      sidebar: { groupBy: 'projects' },
+      trajectorySummaries: {
+        summaries: {
+          c1: { title: 'Conv in P1', projectId: 'p1', lastModifiedTime: Date.now() - 60000 },
+          c2: { title: 'Conv in P2', projectId: 'p2', lastModifiedTime: Date.now() - 30000 },
+        },
+      },
+    }),
+  };
+  const hostServices = {
+    core: {
+      projectManagementService: {
+        projectsStateProvider: {
+          getState: () => [
+            { project: { id: 'p1', name: 'Project One', path: 'D:/p1', pinned: pinnedIds.includes('p1') } },
+            { project: { id: 'p2', name: 'Project Two', path: 'D:/p2', pinned: pinnedIds.includes('p2') } },
+            { project: { id: 'p3', name: 'Project Three', path: 'D:/p3', pinned: pinnedIds.includes('p3') } },
+          ],
+        },
+      },
+    },
+  };
+
+  const client = mods.client.createLatticeClient({
+    win,
+    doc,
+    mods,
+    hostStore,
+    hostServices,
+    hostClient: { updateConversationAnnotations: async () => ({}) },
+    boot: {
+      initialPayload: {
+        settings: { locale: 'en', activeConversations: { enabled: false } },
+        state: {
+          projectsScope: {
+            spaces: [{ id: 'sp1', name: 'My Space', collapsed: false }],
+            projectToSpace: { p2: 'sp1' },
+          },
+        },
+      },
+    },
+  });
+
+  const getRootMenu = () => doc.body.querySelectorAll('.lt-popup').find((n) => !n.className.includes('lt-popup-sub'));
+
+  // 1. 初始态：无 Pinned 分区，p2 位于 Projects 分区（My Space 下）
+  assert.equal(sidebar.querySelector('[data-lt-section="pinned"]'), null);
+  assert.ok(sidebar.querySelector('[data-lt-section="projects"]')?.querySelector('.lt-row-project[data-lt-id="p2"]'));
+
+  // 2. 通过会话 c2 的右键菜单 -> Pin -> Pin Entire Project 置顶离屏项目 p2
+  const conv2Row = sidebar.querySelector('.lt-row-conv[data-lt-id="c2"]');
+  assert.ok(conv2Row);
+  conv2Row.dispatchEvent('contextmenu', { clientX: 80, clientY: 160 });
+  const convMenu = getRootMenu();
+  convMenu.querySelectorAll('.lt-popup-item').find((el) => el.querySelector('.lt-popup-label')?.textContent === 'Pin').click();
+  const pinSub = doc.body.querySelector('.lt-popup-sub');
+  const pinProjItem = pinSub.querySelectorAll('.lt-popup-item').find((el) => el.querySelector('.lt-popup-label')?.textContent === 'Pin Entire Project');
+  assert.ok(pinProjItem);
+  pinProjItem.click();
+  await new Promise((r) => setTimeout(r, 20));
+  client.render();
+
+  assert.deepEqual(toggledIds, ['p2']);
+  assert.equal(pinnedIds.includes('p2'), true);
+
+  // 3. p2 已移入 L0 Pinned 分区，并从 Projects 分区互斥隐藏
+  const pinnedSec = sidebar.querySelector('[data-lt-section="pinned"]');
+  assert.ok(pinnedSec, 'L0 Pinned section should appear when a project is pinned');
+  assert.ok(pinnedSec.querySelector('.lt-row-project[data-lt-id="p2"]'), 'Pinned project should render inside Pinned section');
+  assert.equal(sidebar.querySelector('[data-lt-section="projects"]')?.querySelector('.lt-row-project[data-lt-id="p2"]'), null);
+
+  // 4. 在 Pinned 分区内打开 p2 菜单，首位应为 Unpin Project，点击后恢复回原 Space
+  const pinnedP2Row = pinnedSec.querySelector('.lt-row-project[data-lt-id="p2"]');
+  pinnedP2Row.dispatchEvent('contextmenu', { clientX: 80, clientY: 100 });
+  const p2Menu = getRootMenu();
+  const firstItem = p2Menu.querySelectorAll('.lt-popup-item')[0];
+  assert.equal(firstItem.querySelector('.lt-popup-label')?.textContent, 'Unpin Project');
+  firstItem.click();
+  await new Promise((r) => setTimeout(r, 20));
+  client.render();
+
+  assert.deepEqual(toggledIds, ['p2', 'p2']);
+  assert.equal(pinnedIds.includes('p2'), false);
+  assert.equal(sidebar.querySelector('[data-lt-section="pinned"]'), null);
+  assert.ok(sidebar.querySelector('[data-lt-section="projects"]')?.querySelector('.lt-row-project[data-lt-id="p2"]'));
+
+  // 5. 测试曾存在于原生 DOM、置顶后被移出普通列表的 p1：取消置顶时必须读取活着的兄弟行最新闭包，绝不误用旧闭包导致重加
+  const p1Row = sidebar.querySelector('[data-lt-section="projects"]')?.querySelector('.lt-row-project[data-lt-id="p1"]');
+  assert.ok(p1Row);
+  p1Row.dispatchEvent('contextmenu', { clientX: 80, clientY: 90 });
+  getRootMenu().querySelectorAll('.lt-popup-item')[0].click();
+  await new Promise((r) => setTimeout(r, 20));
+  client.render();
+  assert.equal(pinnedIds.includes('p1'), true);
+  assert.equal(nativeRowP1.parentNode, null, 'p1 should be unmounted from native normal list after pin');
+
+  const pinnedP1Row = sidebar.querySelector('[data-lt-section="pinned"]')?.querySelector('.lt-row-project[data-lt-id="p1"]');
+  assert.ok(pinnedP1Row);
+  pinnedP1Row.dispatchEvent('contextmenu', { clientX: 80, clientY: 90 });
+  const unpinP1Btn = getRootMenu().querySelectorAll('.lt-popup-item')[0];
+  assert.equal(unpinP1Btn.querySelector('.lt-popup-label')?.textContent, 'Unpin Project');
+  unpinP1Btn.click();
+  await new Promise((r) => setTimeout(r, 20));
+  client.render();
+  assert.equal(pinnedIds.includes('p1'), false, 'Unpinning p1 must use fresh closure and NOT re-pin p1');
+  assert.equal(sidebar.querySelector('[data-lt-section="pinned"]'), null);
+
+  client.teardown();
+});

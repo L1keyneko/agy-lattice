@@ -1390,7 +1390,7 @@
         { icon: 'plus', label: tr('action.newSpace'), onClick: () => promptCreateSpace(projNode.id) }
       );
 
-      const projPinned = Boolean(host.isProjectPinned?.(projNode.id));
+      const projPinned = Boolean(projNode.pinned || host.isProjectPinned?.(projNode.id));
       const items = [
         {
           icon: projPinned ? 'unpin' : 'pin',
@@ -2847,10 +2847,28 @@
     function computeMainStructSig(vm, searchQuery) {
       const parts = [];
       parts.push(`L:${settings.locale || 'auto'}:${host.detectHostLocale()}`);
-      if (vm.pinned.items.length > 0) {
+      const pinnedProjects = Array.isArray(vm.pinned.projects) ? vm.pinned.projects : [];
+      if (vm.pinned.items.length > 0 || pinnedProjects.length > 0) {
         parts.push(`pin:${vm.pinned.collapsed ? 1 : 0}`);
         if (!vm.pinned.collapsed) {
           for (const c of vm.pinned.items) parts.push(`pc:${c.cascadeId}`);
+          for (const pr of pinnedProjects) {
+            parts.push(`ppr:${pr.id}:${pr.effectiveCollapsed ? 1 : 0}`);
+            if (!pr.effectiveCollapsed) {
+              if (pr.items.length === 0) parts.push('pr:empty');
+              for (const item of pr.items) {
+                if (item.kind === 'topic') {
+                  parts.push(`tp:${item.id}:${item.effectiveCollapsed ? 1 : 0}`);
+                  if (!item.effectiveCollapsed) {
+                    if (item.conversations.length === 0) parts.push('tp:empty');
+                    for (const c of item.conversations) parts.push(`tc:${c.cascadeId}`);
+                  }
+                } else {
+                  parts.push(`c:${item.cascadeId}`);
+                }
+              }
+            }
+          }
         }
       }
       parts.push(`proj:${vm.projectsSection.collapsed ? 1 : 0}`);
@@ -2922,38 +2940,9 @@
 
     function patchMainTreeInPlace(vm, activeCid) {
       if (!mainRefs) return false;
-      if (vm.pinned.items.length > 0) {
-        const sec = mainRefs.sections.get('pinned');
-        if (!sec) return false;
-        patchSectionHeader(sec, {
-          title: tr('section.pinned'),
-          count: vm.pinned.items.length,
-          collapsed: vm.pinned.collapsed,
-          indicator: null,
-        });
-        if (!vm.pinned.collapsed) {
-          for (const c of vm.pinned.items) {
-            const ctx = {
-              scope: c.projectId ? 'projects' : 'conversations',
-              projectId: c.projectId || '',
-              pinnedSection: true,
-              activeCid,
-            };
-            const row = mainRefs.convs.get(makeConvRowKey(ctx, c.cascadeId));
-            if (!row) return false;
-            patchConvRow(row, c, ctx);
-          }
-        }
-      }
-
-      const projSec = mainRefs.sections.get('projects');
-      if (!projSec) return false;
-      patchSectionHeader(projSec, {
-        title: tr('section.projects'),
-        count: currentCatalog.projects.length,
-        collapsed: vm.projectsSection.collapsed,
-        indicator: vm.projectsSection.displayIndicator,
-      });
+      const pinnedProjects = Array.isArray(vm.pinned.projects) ? vm.pinned.projects : [];
+      const pinnedCount = vm.pinned.items.length + pinnedProjects.length;
+      const unpinnedProjectCount = currentCatalog.projects.filter((p) => !p.pinned).length;
 
       const patchProj = (pr, spaceId) => {
         const pRef = mainRefs.projects.get(pr.id);
@@ -2983,6 +2972,42 @@
         }
         return true;
       };
+
+      if (pinnedCount > 0) {
+        const sec = mainRefs.sections.get('pinned');
+        if (!sec) return false;
+        patchSectionHeader(sec, {
+          title: tr('section.pinned'),
+          count: pinnedCount,
+          collapsed: vm.pinned.collapsed,
+          indicator: null,
+        });
+        if (!vm.pinned.collapsed) {
+          for (const c of vm.pinned.items) {
+            const ctx = {
+              scope: c.projectId ? 'projects' : 'conversations',
+              projectId: c.projectId || '',
+              pinnedSection: true,
+              activeCid,
+            };
+            const row = mainRefs.convs.get(makeConvRowKey(ctx, c.cascadeId));
+            if (!row) return false;
+            patchConvRow(row, c, ctx);
+          }
+          for (const pr of pinnedProjects) {
+            if (!patchProj(pr, '')) return false;
+          }
+        }
+      }
+
+      const projSec = mainRefs.sections.get('projects');
+      if (!projSec) return false;
+      patchSectionHeader(projSec, {
+        title: tr('section.projects'),
+        count: unpinnedProjectCount,
+        collapsed: vm.projectsSection.collapsed,
+        indicator: vm.projectsSection.displayIndicator,
+      });
 
       if (!vm.projectsSection.collapsed) {
         for (const sp of vm.projectsSection.spaces) {
@@ -3267,7 +3292,9 @@
 
         try {
           // L0: Pinned（仅存在原生置顶会话时显示）
-          if (vm.pinned.items.length > 0) {
+          const pinnedProjects = Array.isArray(vm.pinned.projects) ? vm.pinned.projects : [];
+          const pinnedCount = vm.pinned.items.length + pinnedProjects.length;
+          if (pinnedCount > 0) {
             const pinnedBody = Ui.el(doc, 'div', 'lt-section-body', null, { hidden: vm.pinned.collapsed ? '' : null });
             if (!vm.pinned.collapsed) {
               for (const c of vm.pinned.items) {
@@ -3285,13 +3312,16 @@
                   )
                 );
               }
+              for (const pr of pinnedProjects) {
+                pinnedBody.appendChild(buildProjectBranch(pr, { spaceId: '', activeCid, prevConvRows, refs: nextRefs }));
+              }
             }
             sections.push(
               Ui.el(doc, 'section', 'lt-section', null, { 'data-lt-section': 'pinned' }, [
                 buildSectionHeader({
                   id: 'pinned',
                   title: tr('section.pinned'),
-                  count: vm.pinned.items.length,
+                  count: pinnedCount,
                   collapsed: vm.pinned.collapsed,
                   refs: nextRefs,
                 }),
@@ -3301,6 +3331,7 @@
           }
 
           // L0: Projects
+          const unpinnedProjectCount = currentCatalog.projects.filter((p) => !p.pinned).length;
           const projectsBody = Ui.el(doc, 'div', 'lt-section-body', null, { hidden: vm.projectsSection.collapsed ? '' : null });
           if (!vm.projectsSection.collapsed) {
             for (const sp of vm.projectsSection.spaces) {
@@ -3318,7 +3349,7 @@
               buildSectionHeader({
                 id: 'projects',
                 title: tr('section.projects'),
-                count: currentCatalog.projects.length,
+                count: unpinnedProjectCount,
                 collapsed: vm.projectsSection.collapsed,
                 indicator: vm.projectsSection.displayIndicator,
                 dropAttrs: {

@@ -349,27 +349,49 @@
 
   function extractProjectCallbacksFromRow(rowEl) {
     let f = findFiber(qs(rowEl, 'button[aria-haspopup="menu"]'));
+    let result = null;
     for (let d = 0; d < 24 && f; d++, f = f.return) {
       const mp = f.memoizedProps;
+      if (!mp || typeof mp !== 'object') continue;
       if (
-        mp &&
+        !result &&
         ('onSettingsClick' in mp ||
           'onRevealClick' in mp ||
           'onDeleteClick' in mp ||
           'onCopyClick' in mp ||
           'onPinClick' in mp)
       ) {
-        return {
+        result = {
           onPinClick: isFn(mp.onPinClick) ? mp.onPinClick : null,
-          isPinned: Boolean(mp.isPinned),
+          onTogglePin: isFn(mp.onTogglePin) ? mp.onTogglePin : null,
+          isPinned: typeof mp.isPinned === 'boolean' ? mp.isPinned : undefined,
           onCopyClick: isFn(mp.onCopyClick) ? mp.onCopyClick : null,
           onSettingsClick: isFn(mp.onSettingsClick) ? mp.onSettingsClick : null,
           onRevealClick: isFn(mp.onRevealClick) ? mp.onRevealClick : null,
           onDeleteClick: isFn(mp.onDeleteClick) ? mp.onDeleteClick : null,
         };
       }
+      if ('onTogglePin' in mp && isFn(mp.onTogglePin)) {
+        if (!result) {
+          result = {
+            onPinClick: null,
+            onTogglePin: mp.onTogglePin,
+            isPinned: typeof mp.isPinned === 'boolean' ? mp.isPinned : undefined,
+            onCopyClick: null,
+            onSettingsClick: null,
+            onRevealClick: null,
+            onDeleteClick: null,
+          };
+        } else {
+          if (!result.onTogglePin) result.onTogglePin = mp.onTogglePin;
+          if (typeof result.isPinned !== 'boolean' && typeof mp.isPinned === 'boolean') {
+            result.isPinned = mp.isPinned;
+          }
+        }
+        break;
+      }
     }
-    return null;
+    return result;
   }
 
   function createHostBridge({
@@ -392,6 +414,9 @@
     let changePending = false;
     let lastNotifyAt = 0;
     const nativeCallbacksByProject = new Map();
+    let nativeTogglePinProject = null;
+    const localPinnedProjectOverride = new Map();
+    const PIN_OVERRIDE_TTL_MS = 3000;
     const lastOutsideProjectIds = new Set();
     const lastSidecarProjectIds = new Set();
     const optimisticTitles = new Map();
@@ -586,12 +611,134 @@
       return order;
     }
 
+    function readFreshNativePinHandlers(projectId) {
+      const listEl = qs(doc, SIDEBAR_SEL);
+      if (!listEl) return { freshTogglePin: null, exactPinClick: null, exactIsPinned: undefined };
+      let freshTogglePin = null;
+      let exactPinClick = null;
+      let exactIsPinned = undefined;
+
+      const headers = qsa(listEl, '[data-testid="project-header"]').filter(
+        (h) => !h.closest?.('[data-lattice-owned="1"]')
+      );
+      for (const h of headers) {
+        const container = h.closest?.('[data-sidebar-section-drop-id]') || h;
+        const btn = qs(h, 'button[aria-haspopup="menu"]') || qs(container, 'button[aria-haspopup="menu"]');
+        let f = findFiber(btn || h);
+        let rowPid = ga(container, 'data-sidebar-section-drop-id') || '';
+        if (rowPid === 'main-section-header' || rowPid === 'standalone') rowPid = '';
+        let rowPinClick = null;
+        let rowTogglePin = null;
+        let rowIsPinned = undefined;
+        for (let d = 0; d < 24 && f; d++, f = f.return) {
+          const mp = f.memoizedProps;
+          if (!mp || typeof mp !== 'object') continue;
+          if (!rowPid && isStr(mp.projectId) && mp.projectId) rowPid = mp.projectId;
+          if (!rowPinClick && isFn(mp.onPinClick)) {
+            rowPinClick = mp.onPinClick;
+            if (typeof mp.isPinned === 'boolean') rowIsPinned = mp.isPinned;
+          }
+          if (!rowTogglePin && isFn(mp.onTogglePin)) {
+            rowTogglePin = mp.onTogglePin;
+            if (typeof rowIsPinned !== 'boolean' && typeof mp.isPinned === 'boolean') {
+              rowIsPinned = mp.isPinned;
+            }
+            break;
+          }
+        }
+        if (rowTogglePin && !freshTogglePin) freshTogglePin = rowTogglePin;
+        if (projectId && rowPid === projectId) {
+          if (rowTogglePin) freshTogglePin = rowTogglePin;
+          if (rowPinClick) exactPinClick = rowPinClick;
+          if (typeof rowIsPinned === 'boolean') exactIsPinned = rowIsPinned;
+        }
+      }
+      return { freshTogglePin, exactPinClick, exactIsPinned };
+    }
+
+    function readNativePinnedProjectIds() {
+      const pinnedSet = new Set();
+      // 1. 优先从原生侧栏虚拟列表全量 items 读取（覆盖未渲染到 DOM 视口的项目）
+      const items = readNativeSidebarFiberItems();
+      if (isArr(items)) {
+        let inPinnedSection = false;
+        for (const it of items) {
+          if (!isObj(it)) continue;
+          if (it.type === 'section-header') {
+            inPinnedSection = it.id === 'section-pinned';
+            continue;
+          }
+          if (it.type === 'header') {
+            const rawId = isStr(it.projectId) && it.projectId
+              ? it.projectId.trim()
+              : isStr(it.id)
+                ? it.id.replace(/^(?:pinned-)?header-/, '').replace(/^pinned-/, '').trim()
+                : '';
+            if (rawId && (inPinnedSection || it.isPinned === true || it.pinned === true)) {
+              pinnedSet.add(rawId);
+            }
+          }
+        }
+      }
+      // 2. 补充从当前原生 DOM 项目行 Fiber 读取 isPinned（扫描全部 project-header，兼容 Pinned 区）
+      const listEl = qs(doc, SIDEBAR_SEL);
+      if (listEl) {
+        const headers = qsa(listEl, '[data-testid="project-header"]').filter(
+          (h) => !h.closest?.('[data-lattice-owned="1"]')
+        );
+        for (const h of headers) {
+          const r = h.closest?.('[data-sidebar-section-drop-id]') || h;
+          const btn = qs(h, 'button[aria-haspopup="menu"]') || qs(r, 'button[aria-haspopup="menu"]');
+          let f = findFiber(btn || h);
+          let pid = ga(r, 'data-sidebar-section-drop-id') || '';
+          if (pid === 'main-section-header' || pid === 'standalone') pid = '';
+          let isPinnedFlag = false;
+          for (let d = 0; d < 24 && f; d++, f = f.return) {
+            const mp = f.memoizedProps;
+            if (!mp || typeof mp !== 'object') continue;
+            if (!pid && isStr(mp.projectId) && mp.projectId) pid = mp.projectId;
+            if (mp.isPinned === true) isPinnedFlag = true;
+            if (isFn(mp.onTogglePin)) {
+              nativeTogglePinProject = mp.onTogglePin;
+              break;
+            }
+          }
+          if (pid && isPinnedFlag) pinnedSet.add(pid);
+        }
+      }
+      // 3. 补充从 projectManagementService 状态源读取（兼容测试与宿主字段扩展）
+      const provider = services?.core?.projectManagementService?.projectsStateProvider;
+      const list = safe(() => provider?.getState?.());
+      if (isArr(list)) {
+        for (const entry of list) {
+          const proj = isObj(entry?.project) ? entry.project : entry;
+          const pid = String(proj?.id || '').trim();
+          if (pid && Boolean(proj?.pinned || proj?.isPinned || entry?.pinned || entry?.isPinned)) {
+            pinnedSet.add(pid);
+          }
+        }
+      }
+      // 4. 合并短时乐观覆盖，待原生状态收敛或超时后自动清理
+      const now = Date.now();
+      for (const [pid, ov] of localPinnedProjectOverride.entries()) {
+        if (pinnedSet.has(pid) === ov.pinned || now - ov.at > PIN_OVERRIDE_TTL_MS) {
+          localPinnedProjectOverride.delete(pid);
+        } else if (ov.pinned) {
+          pinnedSet.add(pid);
+        } else {
+          pinnedSet.delete(pid);
+        }
+      }
+      return pinnedSet;
+    }
+
     function readProjects() {
       probe();
       const result = [];
       const seen = new Set();
       lastOutsideProjectIds.clear();
       lastSidecarProjectIds.clear();
+      const pinnedIds = readNativePinnedProjectIds();
       const provider = services?.core?.projectManagementService?.projectsStateProvider;
       const fromHostCatalog = isFn(provider?.getState);
       const list = safe(() => provider?.getState?.()) || [];
@@ -638,6 +785,7 @@
             id,
             name: String(proj.name || proj.label || id).trim(),
             pathKeys,
+            pinned: pinnedIds.has(id),
             raw: proj,
           });
         }
@@ -981,7 +1129,10 @@
           continue;
         }
         const cbs = extractProjectCallbacksFromRow(r);
-        if (cbs) nativeCallbacksByProject.set(pid, cbs);
+        if (cbs) {
+          nativeCallbacksByProject.set(pid, cbs);
+          if (isFn(cbs.onTogglePin)) nativeTogglePinProject = cbs.onTogglePin;
+        }
       }
     }
 
@@ -991,6 +1142,7 @@
         const cbs = extractProjectCallbacksFromRow(row);
         if (cbs) {
           nativeCallbacksByProject.set(projectId, cbs);
+          if (isFn(cbs.onTogglePin)) nativeTogglePinProject = cbs.onTogglePin;
           return cbs;
         }
       }
@@ -1231,49 +1383,72 @@
     function isProjectPinned(projectId) {
       if (!projectId) return false;
       probe();
-      const cbs = getNativeProjectCallbacks(projectId);
-      if (cbs && typeof cbs.isPinned === 'boolean') return cbs.isPinned;
-      const provider = services?.core?.projectManagementService?.projectsStateProvider;
-      const list = safe(() => provider?.getState?.());
-      if (isArr(list)) {
-        for (const entry of list) {
-          const proj = isObj(entry?.project) ? entry.project : entry;
-          if (String(proj?.id || '').trim() === projectId) {
-            return Boolean(proj?.pinned || proj?.isPinned || entry?.pinned || entry?.isPinned);
-          }
-        }
-      }
-      return false;
+      return readNativePinnedProjectIds().has(projectId);
     }
 
     async function togglePinProject(projectId, next) {
       if (!projectId) return { ok: false };
       probe();
-      const want = typeof next === 'boolean' ? next : !isProjectPinned(projectId);
-      const cbs = getNativeProjectCallbacks(projectId);
-      if (isFn(cbs?.onPinClick)) {
-        if (typeof next !== 'boolean' || Boolean(cbs.isPinned) !== want) {
-          safe(() => cbs.onPinClick());
-        }
+      captureAllNativeProjectCallbacks();
+      const cur = isProjectPinned(projectId);
+      const want = typeof next === 'boolean' ? next : !cur;
+      if (want === cur) return { ok: true };
+
+      const commitOptimistic = () => {
+        localPinnedProjectOverride.set(projectId, { pinned: want, at: Date.now() });
+        emitHostChangeThrottled();
+        const t = setTimeout(() => {
+          if (!disposed) emitHostChangeThrottled();
+        }, 120);
+        t?.unref?.();
+      };
+
+      // 1. 优先从活着的原生 DOM Fiber 实时读取最新 onTogglePin(projectId)（严禁复用跨渲染的过期 React 闭包！）
+      const fresh = readFreshNativePinHandlers(projectId);
+      if (isFn(fresh.freshTogglePin)) {
+        nativeTogglePinProject = fresh.freshTogglePin;
+        safe(() => fresh.freshTogglePin(projectId));
+        commitOptimistic();
         return { ok: true };
       }
+      // 2. 次选当前项目行实时读取的 onPinClick()
+      if (isFn(fresh.exactPinClick)) {
+        if (typeof fresh.exactIsPinned !== 'boolean' || Boolean(fresh.exactIsPinned) !== want) {
+          safe(() => fresh.exactPinClick());
+        }
+        commitOptimistic();
+        return { ok: true };
+      }
+      // 3. 回退到 projectManagementService / commandsService
       const pms = services?.core?.projectManagementService;
       if (pms) {
         if (want && isFn(pms.pinProject)) {
           const r = await runClient(() => pms.pinProject(projectId));
-          if (r.ok) return r;
+          if (r.ok) {
+            commitOptimistic();
+            return r;
+          }
         }
         if (!want && isFn(pms.unpinProject)) {
           const r = await runClient(() => pms.unpinProject(projectId));
-          if (r.ok) return r;
+          if (r.ok) {
+            commitOptimistic();
+            return r;
+          }
         }
         if (isFn(pms.setProjectPinned)) {
           const r = await runClient(() => pms.setProjectPinned(projectId, want));
-          if (r.ok) return r;
+          if (r.ok) {
+            commitOptimistic();
+            return r;
+          }
         }
         if (isFn(pms.togglePinProject)) {
           const r = await runClient(() => pms.togglePinProject(projectId));
-          if (r.ok) return r;
+          if (r.ok) {
+            commitOptimistic();
+            return r;
+          }
         }
       }
       const cs = services?.core?.commandsService;
@@ -1283,7 +1458,10 @@
           : ['unpinProject', 'togglePinProject', 'projects.unpin'];
         for (const cmd of cmds) {
           if (isFn(cs.hasCommand) && !safe(() => cs.hasCommand(cmd))) continue;
-          if (safe(() => cs.executeCommand(cmd, projectId)) !== undefined) return { ok: true };
+          if (safe(() => cs.executeCommand(cmd, projectId)) !== undefined) {
+            commitOptimistic();
+            return { ok: true };
+          }
         }
       }
       return { ok: false };
@@ -1908,6 +2086,8 @@
       }
       restoreNativeAddProjectAnchor();
       nativeCallbacksByProject.clear();
+      nativeTogglePinProject = null;
+      localPinnedProjectOverride.clear();
       optimisticTitles.clear();
     }
 

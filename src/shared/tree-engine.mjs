@@ -2093,6 +2093,7 @@ export function buildSidebarViewModel({
       id: String(p.id),
       name: String(p.name || p.id),
       pathKeys: Array.isArray(p.pathKeys) ? p.pathKeys : [],
+      pinned: Boolean(p.pinned),
       nativeOrder: i,
     };
     projectMap.set(rec.id, rec);
@@ -2178,6 +2179,7 @@ export function buildSidebarViewModel({
       name: proj.name,
       spaceId: state.projectsScope.projectToSpace[proj.id] || '',
       nativeOrder: proj.nativeOrder,
+      pinned: Boolean(proj.pinned),
       collapsed: Boolean(pm.collapsed),
       effectiveCollapsed,
       searchTempExpanded: hasSearchMatchInside && Boolean(pm.collapsed),
@@ -2224,14 +2226,25 @@ export function buildSidebarViewModel({
   const projectsBySpace = new Map();
   for (const s of state.projectsScope.spaces) projectsBySpace.set(s.id, []);
   const ungroupedProjects = [];
+  const pinnedProjectsRaw = [];
 
   for (const proj of projectList) {
+    if (proj.pinned) {
+      pinnedProjectsRaw.push(proj);
+      continue;
+    }
     const sid = state.projectsScope.projectToSpace[proj.id] || '';
     if (sid && projectsBySpace.has(sid)) {
       projectsBySpace.get(sid).push(proj);
     } else {
       ungroupedProjects.push(proj);
     }
+  }
+
+  const pinnedProjectNodes = [];
+  for (const p of pinnedProjectsRaw) {
+    const node = buildProjectNode(p);
+    if (node) pinnedProjectNodes.push(node);
   }
 
   // 构建 L1 Space 节点
@@ -2372,6 +2385,7 @@ export function buildSidebarViewModel({
     pinned: {
       collapsed: pinnedSectionCollapsed,
       items: pinnedConvs,
+      projects: pinnedProjectNodes,
     },
     projectsSection: {
       collapsed: projectsSectionCollapsed,
