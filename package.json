@@ -1,0 +1,55 @@
+{
+  "name": "agy-lattice",
+  "version": "0.1.0",
+  "description": "Left sidebar workspace and conversation organizer plugin for Google Antigravity Desktop.",
+  "type": "module",
+  "license": "MIT",
+  "author": "L1keyneko",
+  "homepage": "https://github.com/L1keyneko/agy-lattice#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/L1keyneko/agy-lattice.git"
+  },
+  "bugs": {
+    "url": "https://github.com/L1keyneko/agy-lattice/issues"
+  },
+  "keywords": [
+    "antigravity",
+    "antigravity-plugin",
+    "agy-lattice",
+    "sidebar",
+    "workspace",
+    "organizer"
+  ],
+  "bin": {
+    "agy-lattice": "bin/agy-lattice.mjs"
+  },
+  "files": [
+    "bin/",
+    "assets/",
+    "renderer/",
+    "scripts/",
+    "sidecars/",
+    "src/",
+    "plugin.json",
+    "README.md",
+    "LICENSE"
+  ],
+  "publishConfig": {
+    "access": "public"
+  },
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "scripts": {
+    "start": "node sidecars/lattice/main.mjs",
+    "status": "node sidecars/lattice/main.mjs --status",
+    "test": "node --test test/*.test.mjs",
+    "deploy:dry": "node scripts/setup.mjs --install --dry-run",
+    "deploy": "node scripts/setup.mjs --install",
+    "undeploy": "node scripts/setup.mjs --uninstall",
+    "pack:release": "node scripts/pack-release.mjs",
+    "version:bump": "node scripts/bump-version.mjs",
+    "prepublishOnly": "npm test"
+  }
+}

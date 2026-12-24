@@ -1,0 +1,15 @@
+{
+  "name": "agy-lattice",
+  "displayName": "AGY Lattice",
+  "version": "0.1.0",
+  "description": "面向 Google Antigravity 桌面端的左侧栏工作区与会话整理增强插件，支持 L0–L4 空间与主题层级、活跃对话汇总、局部标记、状态透传与精准拖拽。",
+  "author": "L1keyneko",
+  "homepage": "https://github.com/L1keyneko/agy-lattice",
+  "repository": "https://github.com/L1keyneko/agy-lattice",
+  "logo": "assets/logo.svg",
+  "suggestedPrompts": [
+    "打开 AGY Lattice 设置面板，调整活跃对话区模式或上浮排序开关",
+    "查看 AGY Lattice 当前空间与主题分组状态以及本地 CDP 连接健康度",
+    "导出或备份当前 AGY Lattice 的空间与主题分组配置"
+  ]
+}

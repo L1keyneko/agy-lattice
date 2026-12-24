@@ -1,0 +1,20 @@
+{
+  "command": "node",
+  "args": [
+    "main.mjs"
+  ],
+  "restart_policy": "always",
+  "display_name": "AGY Lattice",
+  "description": "Left sidebar workspace & conversation organizer sidecar and local CDP injector for AGY Lattice.",
+  "has_web_ui": true,
+  "ui_config": {
+    "display_name": "AGY Lattice",
+    "views": [
+      {
+        "title": "AGY Lattice",
+        "path": "/settings.html",
+        "entrypoint": "SIDECAR_UI_ENTRYPOINT_AUX_PANE"
+      }
+    ]
+  }
+}
