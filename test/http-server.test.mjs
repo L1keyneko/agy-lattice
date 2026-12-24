@@ -273,6 +273,8 @@ test('settings page hides footer meta, renders danger zone, and /api/uninstall r
 
   const html = await (await fetch(`${baseUrl}/`)).text();
   assert.doesNotMatch(html, /meta-dir-val|meta-rev-val/);
+  assert.doesNotMatch(html, /lt-logo-grad/);
+  assert.match(html, /class="lt-logo-img" src="data:image\/svg\+xml;base64,/);
   assert.match(html, /id="sec-danger"/);
   assert.match(html, /id="btn-delete-plugin"/);
   assert.match(html, /id="dlg-delete"/);

@@ -1,5 +1,23 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { MESSAGES, normalizeLocale, t } from '../shared/i18n.mjs';
 import { PLUGIN_VERSION } from '../shared/constants.mjs';
+
+const LOGO_SVG_PATH = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', 'assets', 'logo.svg');
+
+function loadLogoHtml() {
+  try {
+    const svgBuf = fs.readFileSync(LOGO_SVG_PATH);
+    if (svgBuf && svgBuf.length > 0) {
+      const dataUri = `data:image/svg+xml;base64,${svgBuf.toString('base64')}`;
+      return `<img class="lt-logo-img" src="${dataUri}" width="52" height="52" alt="" aria-hidden="true" draggable="false" />`;
+    }
+  } catch {}
+  return '';
+}
+
+const LATTICE_LOGO_HTML = loadLogoHtml();
 
 function escapeHtml(raw) {
   return String(raw || '')
@@ -15,27 +33,6 @@ function safeJsonEmbed(value) {
     .replace(/\u2028/g, '\\u2028')
     .replace(/\u2029/g, '\\u2029');
 }
-
-const LATTICE_LOGO_SVG = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="38" height="38" fill="none" aria-hidden="true">
-  <defs>
-    <linearGradient id="lt-logo-grad" x1="18" y1="18" x2="110" y2="110" gradientUnits="userSpaceOnUse">
-      <stop offset="0%" stop-color="#60A5FA"/>
-      <stop offset="52%" stop-color="#818CF8"/>
-      <stop offset="100%" stop-color="#C084FC"/>
-    </linearGradient>
-    <linearGradient id="lt-logo-node" x1="24" y1="24" x2="104" y2="104" gradientUnits="userSpaceOnUse">
-      <stop offset="0%" stop-color="#93C5FD"/>
-      <stop offset="100%" stop-color="#DDD6FE"/>
-    </linearGradient>
-  </defs>
-  <rect x="16" y="16" width="96" height="96" rx="24" fill="#111827" fill-opacity="0.92" stroke="url(#lt-logo-grad)" stroke-width="4.5"/>
-  <path d="M40 42H88M40 64H88M40 86H88M48 34V94M80 34V94" stroke="url(#lt-logo-grad)" stroke-width="5" stroke-linecap="round" opacity="0.88"/>
-  <circle cx="48" cy="42" r="7" fill="url(#lt-logo-node)"/>
-  <circle cx="80" cy="64" r="7" fill="url(#lt-logo-node)"/>
-  <circle cx="48" cy="86" r="7" fill="url(#lt-logo-node)"/>
-  <circle cx="80" cy="42" r="4.5" fill="#38BDF8"/>
-  <circle cx="80" cy="86" r="4.5" fill="#A78BFA"/>
-</svg>`;
 
 const CHEVRON_DOWN_SVG = `<svg width="14" height="14" viewBox="0 -960 960 960" fill="currentColor" aria-hidden="true"><path d="M466.54-375.23q-6.23-2.31-11.85-7.92L274.92-562.92q-8.31-8.31-8.5-20.88t8.5-21.27T296-613.77t21.08,8.69L480-442.15L642.92-605.08q8.31-8.31 20.88-8.5t21.27,8.5T693.77-584t-8.69,21.08L505.31-383.15q-5.62,5.62-11.85,7.92T480-372.92t-13.46-2.31Z"/></svg>`;
 const CHECK_SVG = `<svg width="14" height="14" viewBox="0 -960 960 960" fill="currentColor" aria-hidden="true"><path d="M382-339.38L727.54-684.92q8.92-8.92 20.88-9.12t21.27,9.12T779-663.54t-9.31,21.38l-362.38,363Q396.46-268.31 382-268.31t-25.31-10.85l-167-167q-8.92-8.92-8.81-21.19t9.42-21.58t21.38-9.31t21.38,9.31L382-339.38Z"/></svg>`;
@@ -230,16 +227,20 @@ export function renderSettingsPageHtml({
     }
 
     .lt-logo-box {
-      width: 46px;
-      height: 46px;
-      border-radius: 12px;
-      background: var(--lt-card);
-      border: 1px solid var(--lt-border);
+      width: 52px;
+      height: 52px;
       display: inline-flex;
       align-items: center;
       justify-content: center;
       flex-shrink: 0;
-      overflow: hidden;
+      overflow: visible;
+    }
+
+    .lt-logo-img {
+      width: 52px;
+      height: 52px;
+      display: block;
+      user-select: none;
     }
 
     .lt-hero-meta {
@@ -1155,7 +1156,7 @@ export function renderSettingsPageHtml({
       <!-- 顶部插件 Hero Header -->
       <header class="lt-hero">
         <div class="lt-hero-left">
-          <div class="lt-logo-box">${LATTICE_LOGO_SVG}</div>
+          <div class="lt-logo-box">${LATTICE_LOGO_HTML}</div>
           <div class="lt-hero-meta">
             <div class="lt-hero-title-row">
               <h1 class="lt-hero-title" id="ui-title">${escapeHtml(title)}</h1>
@@ -1946,7 +1947,7 @@ export function renderSettingsPageHtml({
         tglEnabled.setChecked(isEnabled);
 
         ddLocale.setValue(s.locale || 'auto');
-        ddSpacingMode.setValue(s.spacingMode || (s.compactIndent ? 'compact' : 'native'));
+        ddSpacingMode.setValue(s.spacingMode || (s.compactIndent ? 'compact' : 'adaptive'));
         tglGuides.setChecked(s.showIndentGuides !== false);
         tglDisclosure.setChecked(s.showDisclosureIcons !== false);
         tglCounts.setChecked(s.showCounts !== false);
