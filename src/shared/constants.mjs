@@ -52,7 +52,7 @@ export const DEFAULT_SETTINGS = Object.freeze({
   schemaVersion: SETTINGS_SCHEMA_VERSION,
   enabled: true,
   locale: 'auto',
-  spacingMode: 'native',
+  spacingMode: 'adaptive',
   compactIndent: false,
   showIndentGuides: true,
   showDisclosureIcons: true,

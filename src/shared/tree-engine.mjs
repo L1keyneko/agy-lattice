@@ -92,7 +92,7 @@ export function createDefaultSettings() {
     schemaVersion: 1,
     enabled: true,
     locale: 'auto',
-    spacingMode: 'native',
+    spacingMode: 'adaptive',
     compactIndent: false,
     showIndentGuides: true,
     showDisclosureIcons: true,

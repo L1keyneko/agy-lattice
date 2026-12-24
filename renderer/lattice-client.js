@@ -396,7 +396,7 @@
           ? settings.spacingMode
           : settings.compactIndent
             ? 'compact'
-            : 'native';
+            : 'adaptive';
       const compact = spacingMode === 'compact' ? '1' : '0';
       const guides = settings.showIndentGuides !== false ? '1' : '0';
       const disclosure = settings.showDisclosureIcons !== false ? '1' : '0';
