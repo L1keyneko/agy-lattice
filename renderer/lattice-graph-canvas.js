@@ -7,6 +7,23 @@
   const DRAG_THRESHOLD_PX = 5;
   const DBLCLICK_WINDOW_MS = 300;
   const SINGLE_CLICK_DEFER_MS = 260;
+
+  const SHINE_PALETTES = {
+    aurora: ['#48c6ef', '#5aa8e3', '#6f86d6', '#8882d8', '#a97dd1', '#c876ba', '#e86f8c'],
+    starlight: ['#0ea5e9', '#2563eb', '#3b82f6', '#6366f1', '#a855f7', '#d946ef', '#f43f5e'],
+    celadon: ['#84fab0', '#89e7d2', '#8fd3f4', '#9ec2f2', '#c2b3e8', '#e5a6b8', '#f28b6e'],
+    mist: ['#f5f7fa', '#dce3ee', '#c3cfe2', '#bcc2d9', '#cab8cd', '#d9a7b0', '#e08a7e'],
+  };
+
+  function hashPhaseOffset(str) {
+    let h = 2166136261;
+    const s = String(str || '');
+    for (let i = 0; i < s.length; i += 1) {
+      h ^= s.charCodeAt(i);
+      h = Math.imul(h, 16777619);
+    }
+    return ((h >>> 0) % 360) * (Math.PI / 180);
+  }
   const MIN_SCALE = 0.08;
   const MAX_SCALE = 4.5;
 
@@ -17,6 +34,7 @@
     graphEngine,
     isDarkMode = () => true,
     isPowerSavingPaused = () => false,
+    getShinePalette = () => 'aurora',
     onHoverChange = () => {},
     onClickConv = () => {},
     onClickContainer = () => {},
@@ -450,16 +468,52 @@
         ctx.restore();
       }
 
-      if (n.status === 'running' || n.status === 'error_or_waiting') {
+      if (n.status === 'running') {
+        const paletteKey = String(getShinePalette?.() || 'aurora');
+        const colors = SHINE_PALETTES[paletteKey] || SHINE_PALETTES.aurora;
+        const spinAngle = (pulsePhase * 1.45 + hashPhaseOffset(n.id)) % (Math.PI * 2);
+        const ringR = r + 1.9;
+        const lineW = Math.max(1.65, Math.min(2.8, r * 0.34));
+
+        ctx.save();
+        ctx.lineCap = 'round';
+        ctx.lineWidth = lineW;
+        if (typeof ctx.createConicGradient === 'function') {
+          const grad = ctx.createConicGradient(spinAngle, n.x, n.y);
+          grad.addColorStop(0.0, 'rgba(255, 255, 255, 0.08)');
+          grad.addColorStop(0.18, colors[0]);
+          grad.addColorStop(0.38, colors[2]);
+          grad.addColorStop(0.58, colors[4]);
+          grad.addColorStop(0.78, colors[6]);
+          grad.addColorStop(0.92, colors[0]);
+          grad.addColorStop(1.0, 'rgba(255, 255, 255, 0.08)');
+          ctx.strokeStyle = grad;
+          ctx.shadowColor = colors[0];
+          ctx.shadowBlur = isDark ? 7 : 4;
+          ctx.beginPath();
+          ctx.arc(n.x, n.y, ringR, 0, Math.PI * 2);
+          ctx.stroke();
+        } else {
+          // 降级方案：无 createConicGradient 时绘制旋转流光弧段
+          const segs = colors.length;
+          const segArc = (Math.PI * 1.65) / segs;
+          for (let i = 0; i < segs; i += 1) {
+            const a0 = spinAngle + i * segArc;
+            const a1 = a0 + segArc + 0.06;
+            ctx.beginPath();
+            ctx.strokeStyle = colors[i];
+            ctx.arc(n.x, n.y, ringR, a0, a1);
+            ctx.stroke();
+          }
+        }
+        ctx.restore();
+      } else if (n.status === 'error_or_waiting') {
         const pulse = 0.5 + 0.5 * Math.sin(pulsePhase);
         ctx.save();
         ctx.beginPath();
-        ctx.arc(n.x, n.y, r + 2.2 + pulse * 2.0, 0, Math.PI * 2);
-        ctx.lineWidth = 1.2;
-        ctx.strokeStyle =
-          n.status === 'error_or_waiting'
-            ? `rgba(239, 68, 68, ${(0.45 + pulse * 0.45).toFixed(2)})`
-            : `rgba(72, 198, 239, ${(0.45 + pulse * 0.45).toFixed(2)})`;
+        ctx.arc(n.x, n.y, r + 2.0 + pulse * 1.6, 0, Math.PI * 2);
+        ctx.lineWidth = 1.4;
+        ctx.strokeStyle = `rgba(239, 68, 68, ${(0.5 + pulse * 0.45).toFixed(2)})`;
         ctx.stroke();
         ctx.restore();
       }

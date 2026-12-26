@@ -1922,15 +1922,62 @@ dialog.lt-dialog::backdrop {
   padding: 6px;
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: 3px;
 }
-.lt-graph-nav-section {
-  font-size: 10.5px;
+.lt-graph-nav-group {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin-top: 2px;
+}
+.lt-graph-nav-top,
+.lt-graph-nav-section-btn {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  width: 100%;
+  padding: 6px 8px;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--foreground, #e5e7eb);
+  font: inherit;
+  font-size: 13px;
   font-weight: 600;
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
-  color: var(--muted-foreground, #94a3b8);
-  padding: 8px 8px 3px;
+  text-align: left;
+  cursor: pointer;
+  transition: background-color 120ms ease, color 120ms ease;
+}
+.lt-graph-nav-top:hover,
+.lt-graph-nav-section-btn:hover {
+  background: color-mix(in srgb, var(--secondary, rgba(148, 163, 184, 0.14)) 75%, transparent);
+}
+.lt-graph-nav-top.is-active {
+  background: color-mix(in srgb, var(--lt-shine-blue, #6f86d6) 24%, transparent);
+  color: var(--foreground, #fff);
+}
+.lt-graph-nav-section-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  opacity: 0.85;
+}
+.lt-graph-nav-section-chev {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  opacity: 0.6;
+  transition: transform 140ms ease;
+}
+.lt-graph-nav-section-btn.is-open .lt-graph-nav-section-chev {
+  transform: rotate(90deg);
+}
+.lt-graph-nav-sublist {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
 }
 .lt-graph-nav-item {
   display: flex;
@@ -1948,6 +1995,9 @@ dialog.lt-dialog::backdrop {
   cursor: pointer;
   transition: background-color 120ms ease, color 120ms ease;
 }
+.lt-graph-nav-item.is-child {
+  padding-left: 30px;
+}
 .lt-graph-nav-item:hover {
   background: color-mix(in srgb, var(--secondary, rgba(148, 163, 184, 0.16)) 80%, transparent);
   color: var(--foreground, #fff);
@@ -1956,13 +2006,6 @@ dialog.lt-dialog::backdrop {
   background: color-mix(in srgb, var(--lt-shine-blue, #6f86d6) 24%, transparent);
   color: var(--foreground, #fff);
   font-weight: 600;
-}
-.lt-graph-nav-icon {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  flex: none;
-  opacity: 0.8;
 }
 .lt-graph-nav-label {
   flex: 1 1 auto;

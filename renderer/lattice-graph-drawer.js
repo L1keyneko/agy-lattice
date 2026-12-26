@@ -62,6 +62,8 @@
 
     // 3 个可折叠下拉栏展开状态（筛选 / 外观 / 力度）
     const sectionOpen = { filter: true, appearance: true, forces: false };
+    // 左侧视角栏 3 个分组展开状态（基底 / 晶域 / 晶核）
+    const navSectionOpen = { substrate: true, domain: true, core: true };
 
     let drawerEl = null;
     let canvasWrapEl = null;
@@ -256,27 +258,7 @@
       navListEl.innerHTML = '';
       const activeKey = encodeViewKey(currentView);
 
-      const addSection = (heading) => {
-        const h = doc.createElement('div');
-        h.className = 'lt-graph-nav-section';
-        h.textContent = heading;
-        navListEl.appendChild(h);
-      };
-
-      const addItem = (viewObj, label, iconName) => {
-        const key = encodeViewKey(viewObj);
-        const btn = doc.createElement('button');
-        btn.type = 'button';
-        btn.className = `lt-graph-nav-item${key === activeKey ? ' is-active' : ''}`;
-        btn.title = label;
-        const ic = doc.createElement('span');
-        ic.className = 'lt-graph-nav-icon';
-        ic.appendChild(Ui.makeIcon(doc, iconName, 14));
-        const txt = doc.createElement('span');
-        txt.className = 'lt-graph-nav-label';
-        txt.textContent = label;
-        btn.appendChild(ic);
-        btn.appendChild(txt);
+      const bindViewClick = (btn, viewObj) => {
         btn.addEventListener('click', () => {
           currentView = viewObj;
           updateHeaderTitle();
@@ -284,28 +266,97 @@
           rebuildGraph({ isViewSwitch: true, fitCamera: true });
           onViewStateChange({ opened: true, view: currentView });
         });
-        navListEl.appendChild(btn);
       };
 
-      addItem({ kind: 'global' }, tr('graph.view.global'), 'graph');
+      // 顶级入口：全景晶阵（与分组标题保持一致视觉层级并带图谱图标）
+      const globalBtn = doc.createElement('button');
+      globalBtn.type = 'button';
+      globalBtn.className = `lt-graph-nav-top${activeKey === 'global' ? ' is-active' : ''}`;
+      globalBtn.title = tr('graph.view.global');
+      const globalIc = doc.createElement('span');
+      globalIc.className = 'lt-graph-nav-section-icon';
+      globalIc.appendChild(Ui.makeIcon(doc, 'graph', 15));
+      const globalLbl = doc.createElement('span');
+      globalLbl.className = 'lt-graph-nav-label';
+      globalLbl.textContent = tr('graph.view.global');
+      globalBtn.appendChild(globalIc);
+      globalBtn.appendChild(globalLbl);
+      bindViewClick(globalBtn, { kind: 'global' });
+      navListEl.appendChild(globalBtn);
 
-      addSection(`L0 · ${tr('graph.view.substrate')}`);
-      addItem({ kind: 'substrate', scope: 'projects' }, tr('section.projects'), 'folder');
-      addItem({ kind: 'substrate', scope: 'conversations' }, tr('section.conversations'), 'chat');
+      const addGroup = (sectionKey, heading, iconName, items) => {
+        const isOpen = navSectionOpen[sectionKey] !== false;
+        const secWrap = doc.createElement('div');
+        secWrap.className = 'lt-graph-nav-group';
+
+        const headBtn = doc.createElement('button');
+        headBtn.type = 'button';
+        headBtn.className = `lt-graph-nav-section-btn${isOpen ? ' is-open' : ''}`;
+        headBtn.setAttribute('aria-expanded', isOpen ? 'true' : 'false');
+
+        const ic = doc.createElement('span');
+        ic.className = 'lt-graph-nav-section-icon';
+        ic.appendChild(Ui.makeIcon(doc, iconName, 15));
+
+        const lbl = doc.createElement('span');
+        lbl.className = 'lt-graph-nav-label';
+        lbl.textContent = heading;
+
+        const chev = doc.createElement('span');
+        chev.className = 'lt-graph-nav-section-chev';
+        chev.appendChild(Ui.makeIcon(doc, 'chevronRight', 13));
+
+        headBtn.appendChild(ic);
+        headBtn.appendChild(lbl);
+        headBtn.appendChild(chev);
+        headBtn.addEventListener('click', () => {
+          navSectionOpen[sectionKey] = !isOpen;
+          renderNavSidebar();
+        });
+        secWrap.appendChild(headBtn);
+
+        if (isOpen && items.length > 0) {
+          const list = doc.createElement('div');
+          list.className = 'lt-graph-nav-sublist';
+          for (const it of items) {
+            const key = encodeViewKey(it.view);
+            const btn = doc.createElement('button');
+            btn.type = 'button';
+            btn.className = `lt-graph-nav-item is-child${key === activeKey ? ' is-active' : ''}`;
+            btn.title = it.label;
+            const txt = doc.createElement('span');
+            txt.className = 'lt-graph-nav-label';
+            txt.textContent = it.label;
+            btn.appendChild(txt);
+            bindViewClick(btn, it.view);
+            list.appendChild(btn);
+          }
+          secWrap.appendChild(list);
+        }
+
+        navListEl.appendChild(secWrap);
+      };
+
+      addGroup('substrate', tr('graph.view.substrate'), 'dockLeft', [
+        { view: { kind: 'substrate', scope: 'projects' }, label: tr('section.projects') },
+        { view: { kind: 'substrate', scope: 'conversations' }, label: tr('section.conversations') },
+      ]);
 
       const spaces = Array.isArray(currentState?.projectsScope?.spaces) ? currentState.projectsScope.spaces : [];
-      addSection(`L1 · ${tr('graph.view.domain')}`);
-      for (const sp of spaces) {
-        addItem({ kind: 'domain', spaceId: sp.id }, sp.name || sp.id, 'space');
-      }
-      addItem({ kind: 'domain', spaceId: '__ungrouped__' }, tr('graph.view.ungroupedDomain'), 'folder');
+      const domainItems = spaces.map((sp) => ({
+        view: { kind: 'domain', spaceId: sp.id },
+        label: sp.name || sp.id,
+      }));
+      domainItems.push({ view: { kind: 'domain', spaceId: '__ungrouped__' }, label: tr('graph.view.ungroupedDomain') });
+      addGroup('domain', tr('graph.view.domain'), 'space', domainItems);
 
       const projects = Array.isArray(currentCatalog?.projects) ? currentCatalog.projects : [];
-      addSection(`L2 · ${tr('graph.view.core')}`);
-      for (const p of projects) {
-        addItem({ kind: 'core', projectId: p.id }, p.name || p.id, 'folderOpen');
-      }
-      addItem({ kind: 'core', projectId: '__conversations__' }, tr('section.conversations'), 'chat');
+      const coreItems = projects.map((p) => ({
+        view: { kind: 'core', projectId: p.id },
+        label: p.name || p.id,
+      }));
+      coreItems.push({ view: { kind: 'core', projectId: '__conversations__' }, label: tr('section.conversations') });
+      addGroup('core', tr('graph.view.core'), 'folderOpen', coreItems);
     }
 
     function setNavOpen(next, persist = true) {
@@ -888,6 +939,7 @@
         graphEngine,
         isDarkMode,
         isPowerSavingPaused,
+        getShinePalette: () => currentSettings?.activeConversations?.shinePalette || 'aurora',
         onHoverChange: (node, pos) => showTooltip(node, pos),
         onClickConv: (node) => onOpenConv(node),
         onClickContainer: (node) => onLocateNode(node),
