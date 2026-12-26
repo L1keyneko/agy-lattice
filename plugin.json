@@ -1,7 +1,7 @@
 {
   "name": "agy-lattice",
   "displayName": "AGY Lattice",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "面向 Google Antigravity 桌面端的左侧栏工作区与会话整理增强插件，支持 L0–L4 空间与主题层级、活跃对话汇总、局部标记、状态透传与精准拖拽。",
   "author": "L1keyneko",
   "homepage": "https://github.com/L1keyneko/agy-lattice",

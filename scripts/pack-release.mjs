@@ -7,8 +7,16 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const ROOT_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const RELEASE_FILES = ['plugin.json', 'package.json', 'README.md', 'LICENSE'];
-const RELEASE_DIRS = ['assets', 'bin', 'renderer', 'scripts', 'sidecars', 'src'];
+const RELEASE_FILES = [
+  'plugin.json',
+  'package.json',
+  'README.md',
+  'README.zh-CN.md',
+  'LICENSE',
+  'assets/logo.svg',
+  'scripts/setup.mjs',
+];
+const RELEASE_DIRS = ['bin', 'renderer', 'sidecars', 'src'];
 
 function copyRecursive(src, dst) {
   const stat = fs.statSync(src);
@@ -50,9 +58,10 @@ export function packRelease({ rootDir = ROOT_DIR, outDir = path.join(ROOT_DIR, '
 
   try {
     for (const file of RELEASE_FILES) {
-      const src = path.join(rootDir, file);
+      const parts = file.split('/');
+      const src = path.join(rootDir, ...parts);
       if (fs.existsSync(src)) {
-        copyRecursive(src, path.join(stageDir, file));
+        copyRecursive(src, path.join(stageDir, ...parts));
       }
     }
     for (const dir of RELEASE_DIRS) {

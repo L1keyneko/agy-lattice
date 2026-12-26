@@ -21,7 +21,7 @@ const ALLOWED_DOWNLOAD_HOSTS = Object.freeze(
   ])
 );
 
-const RELEASE_CODE_FILES = Object.freeze(['plugin.json', 'package.json', 'README.md', 'LICENSE']);
+const RELEASE_CODE_FILES = Object.freeze(['plugin.json', 'package.json', 'README.md', 'README.zh-CN.md', 'LICENSE']);
 const RELEASE_CODE_DIRS = Object.freeze(['assets', 'bin', 'sidecars', 'src', 'renderer', 'scripts']);
 
 /**

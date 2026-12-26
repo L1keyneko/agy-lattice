@@ -5,8 +5,9 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { PLUGIN_ID, resolveDefaultDataDir } from '../src/shared/constants.mjs';
 
-const CODE_FILES = ['plugin.json', 'package.json', 'README.md', 'LICENSE'];
-const CODE_DIRS = ['assets', 'bin', 'sidecars', 'src', 'renderer'];
+const CODE_FILES = ['plugin.json', 'package.json', 'README.md', 'README.zh-CN.md', 'LICENSE', 'assets/logo.svg'];
+const CODE_DIRS = ['bin', 'sidecars', 'src', 'renderer'];
+const PRUNE_DIRS = ['assets', ...CODE_DIRS];
 
 function resolveDefaultSourceDir() {
   const here = path.dirname(fileURLToPath(import.meta.url));
@@ -90,13 +91,13 @@ export function runSetup({
   if (action === 'uninstall') {
     const removed = [];
     for (const file of CODE_FILES) {
-      const p = path.join(dstRoot, file);
+      const p = path.join(dstRoot, ...file.split('/'));
       if (fs.existsSync(p)) {
         removed.push(file);
         if (!dryRun) fs.unlinkSync(p);
       }
     }
-    for (const dir of CODE_DIRS) {
+    for (const dir of PRUNE_DIRS) {
       const p = path.join(dstRoot, dir);
       if (fs.existsSync(p)) {
         removed.push(`${dir}/`);
@@ -147,19 +148,20 @@ export function runSetup({
   const pruned = [];
 
   for (const file of CODE_FILES) {
-    const srcFile = path.join(srcRoot, file);
+    const parts = file.split('/');
+    const srcFile = path.join(srcRoot, ...parts);
     if (!fs.existsSync(srcFile)) continue;
     expectedRelFiles.add(file);
     copied.push(file);
     if (!dryRun) {
-      fs.mkdirSync(dstRoot, { recursive: true });
-      fs.copyFileSync(srcFile, path.join(dstRoot, file));
+      const destFile = path.join(dstRoot, ...parts);
+      fs.mkdirSync(path.dirname(destFile), { recursive: true });
+      fs.copyFileSync(srcFile, destFile);
     }
   }
 
   for (const dir of CODE_DIRS) {
     const srcSub = path.join(srcRoot, dir);
-    const dstSub = path.join(dstRoot, dir);
     const files = collectFilesRecursive(srcSub, dir);
     for (const rel of files) {
       expectedRelFiles.add(rel);
@@ -170,6 +172,10 @@ export function runSetup({
         fs.copyFileSync(path.join(srcRoot, ...rel.split('/')), destFile);
       }
     }
+  }
+
+  for (const dir of PRUNE_DIRS) {
+    const dstSub = path.join(dstRoot, dir);
     if (fs.existsSync(dstSub)) {
       const existing = collectFilesRecursive(dstSub, dir);
       for (const rel of existing) {

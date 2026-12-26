@@ -1,6 +1,6 @@
 {
   "name": "agy-lattice",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Left sidebar workspace and conversation organizer plugin for Google Antigravity Desktop.",
   "type": "module",
   "license": "MIT",
@@ -26,13 +26,14 @@
   },
   "files": [
     "bin/",
-    "assets/",
+    "assets/logo.svg",
     "renderer/",
-    "scripts/",
+    "scripts/setup.mjs",
     "sidecars/",
     "src/",
     "plugin.json",
     "README.md",
+    "README.zh-CN.md",
     "LICENSE"
   ],
   "publishConfig": {

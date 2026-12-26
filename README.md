@@ -1,7 +1,7 @@
 # Lattice · Crystal Sidebar
 
 <p align="center">
-  <img src="assets/logo.svg" alt="AGY Lattice">
+  <img src="https://raw.githubusercontent.com/L1keyneko/agy-lattice/main/assets/logo.svg" alt="AGY Lattice">
 </p>
 
 <p align="center">
@@ -15,9 +15,9 @@ A left-sidebar workspace and conversation organizer plugin for **Google Antigrav
 ### 5-Level Hierarchy & Float Control
 
 <p align="center">
-  <img src="assets/demos/hierarchy-expand.webp" width="300" alt="5-Level Hierarchy Expand">
+  <img src="https://raw.githubusercontent.com/L1keyneko/agy-lattice/main/assets/demos/hierarchy-expand.webp" width="300" alt="5-Level Hierarchy Expand">
   &nbsp;&nbsp;&nbsp;&nbsp;
-  <img src="assets/demos/drag-reorder.webp" width="300" alt="Drag and Drop Reordering">
+  <img src="https://raw.githubusercontent.com/L1keyneko/agy-lattice/main/assets/demos/drag-reorder.webp" width="300" alt="Drag and Drop Reordering">
 </p>
 
 Organize the sidebar into 5 clear levels to categorize conversations precisely and group related workspaces together:
@@ -40,7 +40,7 @@ Other handy details:
 ### Active Conversations
 
 <p align="center">
-  <img src="assets/demos/active-running.webp" width="300" alt="Active Conversations Running Glow & Roll-up">
+  <img src="https://raw.githubusercontent.com/L1keyneko/agy-lattice/main/assets/demos/active-running.webp" width="300" alt="Active Conversations Running Glow & Roll-up">
 </p>
 
 Adds an **Active Conversations** section right below the navigation bar, surfacing active sessions in progress so you can quickly check conversations that need your attention.
@@ -54,7 +54,7 @@ Adds an **Active Conversations** section right below the navigation bar, surfaci
 ### Stick (Local Pinning) & Status Roll-up
 
 <p align="center">
-  <img src="assets/demos/local-stick.webp" width="300" alt="Local Stick Pinning">
+  <img src="https://raw.githubusercontent.com/L1keyneko/agy-lattice/main/assets/demos/local-stick.webp" width="300" alt="Local Stick Pinning">
 </p>
 
 - **Stick**: Distinct from native global `Pin`, Stick pins an item locally within its own hierarchy level without disrupting its original placement. Supported across L1–L4!
@@ -63,7 +63,7 @@ Adds an **Active Conversations** section right below the navigation bar, surfaci
 ### Settings Panel, Data Safety & Auto Update
 
 <p align="center">
-  <img src="assets/demos/settings-scroll.webp" width="420" alt="Settings Aux Pane Overview">
+  <img src="https://raw.githubusercontent.com/L1keyneko/agy-lattice/main/assets/demos/settings-scroll.webp" width="420" alt="Settings Aux Pane Overview">
 </p>
 
 - **Built-in Aux Pane Settings**: Open the sidebar settings panel inside Plugins and preview your changes live as you adjust them.

@@ -1,7 +1,7 @@
 # Lattice · 晶格序列侧栏
 
 <p align="center">
-  <img src="assets/logo.svg" alt="AGY Lattice">
+  <img src="https://raw.githubusercontent.com/L1keyneko/agy-lattice/main/assets/logo.svg" alt="AGY Lattice">
 </p>
 
 <p align="center">
@@ -15,9 +15,9 @@
 ### 五层结构框架与上浮控制
 
 <p align="center">
-  <img src="assets/demos/hierarchy-expand.webp" width="300" alt="五层结构依次展开">
+  <img src="https://raw.githubusercontent.com/L1keyneko/agy-lattice/main/assets/demos/hierarchy-expand.webp" width="300" alt="五层结构依次展开">
   &nbsp;&nbsp;&nbsp;&nbsp;
-  <img src="assets/demos/drag-reorder.webp" width="300" alt="拖拽排序动效">
+  <img src="https://raw.githubusercontent.com/L1keyneko/agy-lattice/main/assets/demos/drag-reorder.webp" width="300" alt="拖拽排序动效">
 </p>
 
 将侧边栏结构分为 5 层，可以对会话精准分类存放，也可以用于管理相近的工作区：
@@ -40,7 +40,7 @@
 ### 活跃会话区
 
 <p align="center">
-  <img src="assets/demos/active-running.webp" width="300" alt="活跃会话区与折叠上层流光提醒">
+  <img src="https://raw.githubusercontent.com/L1keyneko/agy-lattice/main/assets/demos/active-running.webp" width="300" alt="活跃会话区与折叠上层流光提醒">
 </p>
 
 在导航区下方增加了活跃会话区，工作中的活跃会话在此汇总显示，方便快速查看当前需要关注的会话。
@@ -54,7 +54,7 @@
 ### 标记（局部置顶）与状态透传
 
 <p align="center">
-  <img src="assets/demos/local-stick.webp" width="300" alt="会话标记局部置顶">
+  <img src="https://raw.githubusercontent.com/L1keyneko/agy-lattice/main/assets/demos/local-stick.webp" width="300" alt="会话标记局部置顶">
 </p>
 
 - **标记**：与原生全局 `Pin` 区分的局部置顶，可在当前层级内部置顶标记而不打乱原有归属位置。L1~L4 层级均支持！
@@ -63,7 +63,7 @@
 ### 设置面板、数据安全与自动更新
 
 <p align="center">
-  <img src="assets/demos/settings-scroll.webp" width="420" alt="侧栏设置面板一览">
+  <img src="https://raw.githubusercontent.com/L1keyneko/agy-lattice/main/assets/demos/settings-scroll.webp" width="420" alt="侧栏设置面板一览">
 </p>
 
 - **内置侧栏设置面板**：在 Plugins 中打开侧边栏设置面板，可以在调整的过程中同步看到设置效果。

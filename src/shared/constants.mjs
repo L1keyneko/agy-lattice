@@ -3,7 +3,7 @@ import path from 'node:path';
 
 export const PLUGIN_ID = 'agy-lattice';
 export const PLUGIN_DISPLAY_NAME = 'AGY Lattice';
-export const PLUGIN_VERSION = '0.1.0';
+export const PLUGIN_VERSION = '0.1.1';
 export const DEFAULT_GITHUB_REPO = 'L1keyneko/agy-lattice';
 
 export const WINDOW_GLOBAL_KEY = '__AGY_LATTICE__';
