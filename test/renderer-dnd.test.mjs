@@ -3456,3 +3456,115 @@ test('Count badge yields to unread/alert indicator dot on rows and collapsed sec
 
   client.teardown();
 });
+
+test('L1/L2/L3 containers show both unread dot and running shine ring when containing both unread and running conversations', () => {
+  const { doc } = createMiniDom();
+  const now = Date.now();
+  const win = {
+    document: doc,
+    location: { pathname: '/' },
+    innerWidth: 1200,
+    innerHeight: 800,
+    addEventListener() {},
+    removeEventListener() {},
+    requestAnimationFrame: (fn) => { fn(); return 1; },
+    cancelAnimationFrame() {},
+  };
+
+  const summaries = {
+    'c-run': {
+      title: 'Running Conv',
+      projectId: 'p1',
+      status: 'CASCADE_RUN_STATUS_RUNNING',
+      currentRunStartTime: now - 30000,
+      lastModifiedTime: now,
+    },
+    'c-unread': {
+      title: 'Unread Conv',
+      projectId: 'p1',
+      status: 'CASCADE_RUN_STATUS_IDLE',
+      lastModifiedTime: now - 1000,
+      annotations: { markedAsUnread: true },
+    },
+  };
+
+  const client = mods.client.createLatticeClient({
+    win,
+    doc,
+    mods,
+    hostStore: { getState: () => ({ sidebar: { groupBy: 'projects' }, trajectorySummaries: { summaries } }) },
+    hostServices: {
+      core: {
+        projectManagementService: {
+          projectsStateProvider: {
+            getState: () => [{ project: { id: 'p1', name: 'Workspace One', path: 'D:/p1' } }],
+          },
+        },
+      },
+    },
+    boot: {
+      initialPayload: {
+        settings: { activeConversations: { enabled: false } },
+        state: {
+          projectsScope: {
+            spaces: [{ id: 's1', name: 'Space 1', collapsed: false }],
+            projectToSpace: { p1: 's1' },
+            projectMeta: { p1: { collapsed: false } },
+            topicsByProject: { p1: [{ id: 't1', name: 'Topic 1', collapsed: true }] },
+            convToTopic: { 'c-run': 't1', 'c-unread': 't1' },
+          },
+        },
+      },
+    },
+  });
+
+  const rootEl = doc.getElementById('agy-lattice-root');
+
+  // 1. L3 Topic 折叠：同时显示 running 流光描边 + unread 极光提示点
+  const tRow = rootEl.querySelector('.lt-row-topic[data-lt-id="t1"]');
+  assert.equal(tRow?.querySelector('.lt-shine-ring')?.getAttribute('data-tone'), 'running');
+  assert.equal(tRow?.querySelector('.lt-glow-dot')?.getAttribute('data-tone'), 'unread');
+  assert.equal(tRow?.getAttribute('data-lt-has-dot'), '1');
+
+  // 2. L2 Project 折叠：向上透传后同时显示 running 流光描边 + unread 极光提示点
+  client.applySync({
+    state: {
+      projectsScope: {
+        spaces: [{ id: 's1', name: 'Space 1', collapsed: false }],
+        projectToSpace: { p1: 's1' },
+        projectMeta: { p1: { collapsed: true } },
+        topicsByProject: { p1: [{ id: 't1', name: 'Topic 1', collapsed: true }] },
+        convToTopic: { 'c-run': 't1', 'c-unread': 't1' },
+      },
+    },
+  });
+  const pRow = rootEl.querySelector('.lt-row-project[data-lt-id="p1"]');
+  assert.equal(pRow?.querySelector('.lt-shine-ring')?.getAttribute('data-tone'), 'running');
+  assert.equal(pRow?.querySelector('.lt-glow-dot')?.getAttribute('data-tone'), 'unread');
+
+  // 3. L1 Space 折叠：向上透传后同时显示 running 流光描边 + unread 极光提示点
+  client.applySync({
+    state: {
+      projectsScope: {
+        spaces: [{ id: 's1', name: 'Space 1', collapsed: true }],
+        projectToSpace: { p1: 's1' },
+        projectMeta: { p1: { collapsed: true } },
+        topicsByProject: { p1: [{ id: 't1', name: 'Topic 1', collapsed: true }] },
+        convToTopic: { 'c-run': 't1', 'c-unread': 't1' },
+      },
+    },
+  });
+  const sRow = rootEl.querySelector('.lt-row-space[data-lt-id="s1"]');
+  assert.equal(sRow?.querySelector('.lt-shine-ring')?.getAttribute('data-tone'), 'running');
+  assert.equal(sRow?.querySelector('.lt-glow-dot')?.getAttribute('data-tone'), 'unread');
+
+  // 4. 当运行中会话完成后，L1 Space 流光描边退场，保留未读提示点
+  summaries['c-run'].status = 'CASCADE_RUN_STATUS_IDLE';
+  summaries['c-run'].lastModifiedTime = now + 2000;
+  client.scheduleRender(true);
+  const sRowAfter = rootEl.querySelector('.lt-row-space[data-lt-id="s1"]');
+  assert.ok(String(sRowAfter?.querySelector('.lt-shine-ring')?.className || '').includes('is-exiting'));
+  assert.equal(sRowAfter?.querySelector('.lt-glow-dot')?.getAttribute('data-tone'), 'unread');
+
+  client.teardown();
+});

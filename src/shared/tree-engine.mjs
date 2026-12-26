@@ -1875,27 +1875,34 @@ function minPositiveTs(a, b) {
 }
 
 function maxStatus(a, b) {
+  const aHasRunning = Boolean(a?.hasRunning || a?.status === ENGINE_STATUS_LEVEL.RUNNING);
+  const bHasRunning = Boolean(b?.hasRunning || b?.status === ENGINE_STATUS_LEVEL.RUNNING);
+  const hasRunning = aHasRunning || bHasRunning;
+  const runningSince = minPositiveTs(
+    aHasRunning ? a?.runningSince : 0,
+    bHasRunning ? b?.runningSince : 0
+  );
   const pa = a?.priority || 0;
   const pb = b?.priority || 0;
-  if (pb > pa) return b;
-  if (pa > pb) return a;
-  if (a?.status === ENGINE_STATUS_LEVEL.RUNNING && b?.status === ENGINE_STATUS_LEVEL.RUNNING) {
-    return {
-      ...a,
-      runningSince: minPositiveTs(a.runningSince, b.runningSince),
-    };
-  }
-  return a;
+  const winner = pb > pa ? b : a;
+  if (!hasRunning) return winner;
+  return {
+    ...winner,
+    hasRunning: true,
+    runningSince,
+  };
 }
 
 function combineWithManualUnread(childAgg, manualUnread) {
   const base = childAgg || { status: ENGINE_STATUS_LEVEL.IDLE, priority: 0, subtype: '' };
   if (!manualUnread) return base;
   if (base.priority >= ENGINE_STATUS_PRIORITY.unread) return base;
+  const hasRunning = Boolean(base.hasRunning || base.status === ENGINE_STATUS_LEVEL.RUNNING);
   return {
     status: ENGINE_STATUS_LEVEL.UNREAD,
     priority: ENGINE_STATUS_PRIORITY.unread,
     subtype: 'manual_unread',
+    ...(hasRunning ? { hasRunning: true, runningSince: toSafeNum(base.runningSince, 0) } : {}),
   };
 }
 
@@ -2030,6 +2037,7 @@ function buildContainerL3Items({
         status: c.status,
         priority: c.statusPriority,
         subtype: c.statusSubtype,
+        hasRunning: Boolean(c.running),
         runningSince: c.runningSince,
       });
       if (c.updatedAt > maxChildUpdatedAt) maxChildUpdatedAt = c.updatedAt;
@@ -2136,6 +2144,7 @@ function buildContainerL3Items({
       status: c.status,
       priority: c.statusPriority,
       subtype: c.statusSubtype,
+      hasRunning: Boolean(c.running),
       runningSince: c.runningSince,
     });
     if (c.updatedAt > maxUpdatedAt) maxUpdatedAt = c.updatedAt;
@@ -2147,6 +2156,7 @@ function buildContainerL3Items({
       status: t.status,
       priority: t.statusPriority,
       subtype: t.statusSubtype,
+      hasRunning: t.runningCount > 0,
       runningSince: t.runningSince,
     });
     if (t.updatedAt > maxUpdatedAt) maxUpdatedAt = t.updatedAt;
@@ -2364,6 +2374,7 @@ export function buildSidebarViewModel({
         status: node.status,
         priority: node.statusPriority,
         subtype: node.statusSubtype,
+        hasRunning: node.runningCount > 0,
         runningSince: node.runningSince,
       });
       if (node.updatedAt > maxUpdatedAt) maxUpdatedAt = node.updatedAt;
@@ -2465,6 +2476,7 @@ export function buildSidebarViewModel({
       status: s.status,
       priority: s.statusPriority,
       subtype: s.statusSubtype,
+      hasRunning: s.runningCount > 0,
       runningSince: s.runningSince,
     });
   }
@@ -2473,6 +2485,7 @@ export function buildSidebarViewModel({
       status: p.status,
       priority: p.statusPriority,
       subtype: p.statusSubtype,
+      hasRunning: p.runningCount > 0,
       runningSince: p.runningSince,
     });
   }

@@ -2067,12 +2067,20 @@
 
     function syncRowIndicator(rowEl, metaEl, indicator, seedKey = '') {
       const nextStatus = indicator && indicator.status && indicator.status !== 'idle' ? indicator.status : 'idle';
-      const nextSubtype = nextStatus === 'error_or_waiting' ? 'alert' : '';
+      const nextHasRunning = Boolean(
+        nextStatus === 'running' || (nextStatus === 'unread' && indicator?.hasRunning)
+      );
+      const nextSubtype =
+        nextStatus === 'error_or_waiting'
+          ? 'alert'
+          : nextStatus === 'unread' && nextHasRunning
+            ? 'unread_running'
+            : '';
       const resolvedSeed =
         String(seedKey || rowEl?.getAttribute?.('data-lt-id') || rowEl?.getAttribute?.('data-lt-section') || 'row');
-      const nextHeat = nextStatus === 'running' ? computeRunningHeat(indicator?.runningSince) : 0;
+      const nextHeat = nextHasRunning ? computeRunningHeat(indicator?.runningSince) : 0;
       const nextRingTone = nextStatus === 'error_or_waiting' ? 'alert' : 'running';
-      const needsRing = nextStatus === 'running' || nextStatus === 'error_or_waiting';
+      const needsRing = nextHasRunning || nextStatus === 'error_or_waiting';
       const prev = rowEl.__ltIndicator || { status: 'idle', subtype: '', ringEl: null, dotEl: null };
       if (prev.status === nextStatus && prev.subtype === nextSubtype) {
         if (needsRing && prev.ringEl) {
@@ -2092,11 +2100,13 @@
         }
       };
 
-      const wasRunning = prev.status === 'running' && Boolean(prev.ringEl);
+      const wasRunning =
+        (prev.status === 'running' || prev.subtype === 'unread_running') && Boolean(prev.ringEl);
+      const hadDot = Boolean(prev.dotEl);
       let reusedRingEl = null;
       if (prev.ringEl) {
         if (needsRing) {
-          // running <-> error_or_waiting 之间原地切换流光色系，保持旋转连续性
+          // running <-> unread+running <-> error_or_waiting 之间原地复用流光节点，保持旋转连续性
           reusedRingEl = prev.ringEl;
           Ui.updateShineRing?.(reusedRingEl, { seedKey: resolvedSeed, heat: nextHeat, tone: nextRingTone });
         } else {
@@ -2140,8 +2150,14 @@
         }
         if (io) io.observe(rowEl);
       } else if (nextStatus === 'unread') {
+        if (nextHasRunning) {
+          next.ringEl = reusedRingEl || Ui.buildShineRing(doc, { seedKey: resolvedSeed, heat: nextHeat, tone: 'running' });
+          if (!reusedRingEl) {
+            rowEl.appendChild(next.ringEl);
+          }
+        }
         next.dotEl = Ui.buildGlowDot(doc, 'unread');
-        if (wasRunning) {
+        if (wasRunning && !hadDot) {
           next.dotEl.classList?.add('is-converging');
           const dotRef = next.dotEl;
           const dt = setTimeout(() => dotRef.classList?.remove('is-converging'), 520);
