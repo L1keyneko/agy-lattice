@@ -3318,3 +3318,141 @@ test('stickFilled icon renders unique SVG linearGradient bound to active shinePa
   }
   assert.match(mods.styles.LATTICE_CSS, /\.lt-stick-stop-1\s*\{\s*stop-color:\s*var\(--lt-stick-c1/);
 });
+
+test('Count badge yields to unread/alert indicator dot on rows and collapsed section headers', () => {
+  assert.match(
+    mods.styles.LATTICE_CSS,
+    /\.lt-row\[data-lt-has-dot="1"\] \.lt-row-count[\s\S]*?\.lt-section-head\[data-lt-has-dot="1"\] \.lt-section-count[\s\S]*?display:\s*none !important;/
+  );
+  assert.match(
+    mods.styles.LATTICE_CSS,
+    /\.lt-row-meta:has\(\.lt-glow-dot\) \.lt-row-count[\s\S]*?\.lt-section-head:has\(> \.lt-row-meta \.lt-glow-dot\) \.lt-section-count[\s\S]*?display:\s*none !important;/
+  );
+
+  const { doc } = createMiniDom();
+  const win = {
+    location: { pathname: '/' },
+    requestAnimationFrame: (fn) => {
+      fn();
+      return 1;
+    },
+    cancelAnimationFrame: () => {},
+    addEventListener: () => {},
+    removeEventListener: () => {},
+    MutationObserver: class {
+      observe() {}
+      disconnect() {}
+    },
+  };
+
+  const now = Date.now();
+  const summaries = {
+    'c-unread': {
+      title: 'Unread conv',
+      projectId: 'p1',
+      status: 'CASCADE_RUN_STATUS_IDLE',
+      lastModifiedTime: now - 5_000,
+    },
+    'c-wait': {
+      title: 'Waiting conv',
+      projectId: 'p2',
+      status: 'CASCADE_RUN_STATUS_WAITING_FOR_USER',
+      waitingForUser: true,
+      lastModifiedTime: now - 4_000,
+    },
+    'c-run': {
+      title: 'Running conv',
+      projectId: 'p3',
+      status: 'CASCADE_RUN_STATUS_RUNNING',
+      lastModifiedTime: now - 3_000,
+    },
+    'c-idle': {
+      title: 'Idle conv',
+      projectId: 'p4',
+      status: 'CASCADE_RUN_STATUS_IDLE',
+      lastModifiedTime: now - 2_000,
+    },
+  };
+
+  const client = mods.client.createLatticeClient({
+    win,
+    doc,
+    mods,
+    hostStore: { getState: () => ({ sidebar: { groupBy: 'projects' }, trajectorySummaries: { summaries } }) },
+    hostServices: {
+      core: {
+        projectManagementService: {
+          projectsStateProvider: {
+            getState: () => [
+              { project: { id: 'p1', name: 'P1', path: 'D:/p1' } },
+              { project: { id: 'p2', name: 'P2', path: 'D:/p2' } },
+              { project: { id: 'p3', name: 'P3', path: 'D:/p3' } },
+              { project: { id: 'p4', name: 'P4', path: 'D:/p4' } },
+            ],
+          },
+        },
+      },
+    },
+    boot: {
+      initialPayload: {
+        settings: {
+          showCounts: true,
+          activeConversations: { enabled: true, collapsed: true },
+        },
+        state: {
+          projectsScope: {
+            spaces: [
+              { id: 'sp-unread', name: 'Space Unread', collapsed: true, manualUnread: true },
+              { id: 'sp-wait', name: 'Space Wait', collapsed: true },
+              { id: 'sp-run', name: 'Space Run', collapsed: true },
+              { id: 'sp-idle', name: 'Space Idle', collapsed: true },
+            ],
+            projectToSpace: {
+              p1: 'sp-unread',
+              p2: 'sp-wait',
+              p3: 'sp-run',
+              p4: 'sp-idle',
+            },
+          },
+          conversationsScope: {
+            topics: [
+              { id: 't-unread', name: 'Topic Unread', collapsed: true, manualUnread: true },
+              { id: 't-idle', name: 'Topic Idle', collapsed: true },
+            ],
+          },
+        },
+      },
+    },
+  });
+
+  const rootEl = doc.getElementById('agy-lattice-root');
+  const activeHead = doc.getElementById('agy-lattice-active-root')?.querySelector('.lt-section-head');
+  assert.ok(activeHead?.querySelector('.lt-section-count'), 'collapsed active header should render count badge');
+  assert.ok(activeHead?.querySelector('.lt-glow-dot'), 'collapsed active header should render alert/unread dot');
+  assert.equal(activeHead?.getAttribute('data-lt-has-dot'), '1', 'active header with dot should hide count');
+
+  const spUnread = rootEl.querySelector('.lt-row-space[data-lt-id="sp-unread"]');
+  const spWait = rootEl.querySelector('.lt-row-space[data-lt-id="sp-wait"]');
+  const spRun = rootEl.querySelector('.lt-row-space[data-lt-id="sp-run"]');
+  const spIdle = rootEl.querySelector('.lt-row-space[data-lt-id="sp-idle"]');
+
+  assert.equal(spUnread?.getAttribute('data-lt-has-dot'), '1', 'unread space row should mark data-lt-has-dot');
+  assert.equal(spWait?.getAttribute('data-lt-has-dot'), '1', 'waiting/error space row should mark data-lt-has-dot');
+  assert.equal(spRun?.getAttribute('data-lt-has-dot'), null, 'running-only space row has no dot so count stays visible');
+  assert.equal(spIdle?.getAttribute('data-lt-has-dot'), null, 'idle space row has no dot so count stays visible');
+
+  const tUnread = rootEl.querySelector('.lt-row-topic[data-lt-id="t-unread"]');
+  const tIdle = rootEl.querySelector('.lt-row-topic[data-lt-id="t-idle"]');
+  assert.equal(tUnread?.getAttribute('data-lt-has-dot'), '1', 'unread topic row should mark data-lt-has-dot');
+  assert.equal(tIdle?.getAttribute('data-lt-has-dot'), null, 'idle topic row has no dot so count stays visible');
+
+  // 等待中切为进行中（仅有流光环无提示点）时，data-lt-has-dot 同步移除，恢复内容计数显示
+  summaries['c-wait'].status = 'CASCADE_RUN_STATUS_RUNNING';
+  summaries['c-wait'].waitingForUser = false;
+  client.scheduleRender(true);
+  const spWaitAfter = rootEl.querySelector('.lt-row-space[data-lt-id="sp-wait"]');
+  assert.equal(spWaitAfter?.querySelector('.lt-glow-dot'), null);
+  assert.equal(spWaitAfter?.getAttribute('data-lt-has-dot'), null, 'clearing alert dot should restore count visibility');
+
+  client.teardown();
+});

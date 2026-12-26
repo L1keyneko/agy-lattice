@@ -2173,6 +2173,7 @@
         if (io) io.unobserve?.(rowEl);
         rowEl.removeAttribute('data-lattice-offscreen');
       }
+      setAttrIfChanged(rowEl, 'data-lt-has-dot', next.dotEl ? '1' : null);
       rowEl.__ltIndicator = next;
     }
 

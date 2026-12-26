@@ -707,6 +707,14 @@
   display: none !important;
 }
 
+/* 内容计数与未读 / 错误 / 等待中提示点同时存在时，隐藏内容计数做出避让 */
+.lt-row[data-lt-has-dot="1"] .lt-row-count,
+.lt-row-meta:has(.lt-glow-dot) .lt-row-count,
+.lt-section-head[data-lt-has-dot="1"] .lt-section-count,
+.lt-section-head:has(> .lt-row-meta .lt-glow-dot) .lt-section-count {
+  display: none !important;
+}
+
 .lt-icon {
   display: inline-flex;
   align-items: center;
