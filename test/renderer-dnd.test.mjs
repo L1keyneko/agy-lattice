@@ -3294,3 +3294,26 @@ test('Pin Project via shared native onTogglePin (even when off-screen) moves pro
 
   client.teardown();
 });
+
+test('stickFilled icon renders unique SVG linearGradient bound to active shinePalette CSS variables', () => {
+  const { doc } = createMiniDom();
+  const svg1 = mods.ui.makeIcon(doc, 'stickFilled', 13);
+  const svg2 = mods.ui.makeIcon(doc, 'stickFilled', 13);
+
+  const grad1 = svg1.querySelector('linearGradient');
+  const grad2 = svg2.querySelector('linearGradient');
+  assert.ok(grad1 && grad2, 'stickFilled icons should embed linearGradient defs');
+  assert.notEqual(grad1.getAttribute('id'), grad2.getAttribute('id'), 'each stickFilled icon should have a unique gradient id');
+  assert.equal(svg1.getAttribute('fill'), `url(#${grad1.getAttribute('id')})`);
+
+  const stops = grad1.querySelectorAll('stop');
+  assert.deepEqual(
+    stops.map((s) => s.getAttribute('class')),
+    ['lt-stick-stop-1', 'lt-stick-stop-2', 'lt-stick-stop-3']
+  );
+
+  for (const palette of ['aurora', 'starlight', 'celadon', 'mist']) {
+    assert.match(mods.styles.LATTICE_CSS, new RegExp(`\\[data-lattice-shine="${palette}"\\][\\s\\S]*?--lt-stick-c1:`));
+  }
+  assert.match(mods.styles.LATTICE_CSS, /\.lt-stick-stop-1\s*\{\s*stop-color:\s*var\(--lt-stick-c1/);
+});

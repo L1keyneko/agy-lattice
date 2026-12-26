@@ -187,6 +187,7 @@
   };
 
   let nativeIconRegistry = { icons: Object.create(null), strokeWidth: '' };
+  let stickGradientSeq = 0;
 
   function setNativeIconRegistry(registry) {
     if (!registry || typeof registry !== 'object') {
@@ -259,7 +260,31 @@
     svg.setAttribute('viewBox', def?.viewBox || '0 -960 960 960');
     svg.setAttribute('width', String(size));
     svg.setAttribute('height', String(size));
-    svg.setAttribute('fill', def?.fill || 'currentColor');
+    if (name === 'stickFilled') {
+      const gradId = `lt-stick-grad-${++stickGradientSeq}`;
+      const defs = doc.createElementNS(SVG_NS, 'defs');
+      const lg = doc.createElementNS(SVG_NS, 'linearGradient');
+      lg.setAttribute('id', gradId);
+      lg.setAttribute('x1', '0%');
+      lg.setAttribute('y1', '0%');
+      lg.setAttribute('x2', '100%');
+      lg.setAttribute('y2', '100%');
+      for (const [offset, cls] of [
+        ['0%', 'lt-stick-stop-1'],
+        ['52%', 'lt-stick-stop-2'],
+        ['100%', 'lt-stick-stop-3'],
+      ]) {
+        const stopEl = doc.createElementNS(SVG_NS, 'stop');
+        stopEl.setAttribute('offset', offset);
+        stopEl.setAttribute('class', cls);
+        lg.appendChild(stopEl);
+      }
+      defs.appendChild(lg);
+      svg.appendChild(defs);
+      svg.setAttribute('fill', `url(#${gradId})`);
+    } else {
+      svg.setAttribute('fill', def?.fill || 'currentColor');
+    }
     svg.setAttribute('aria-hidden', 'true');
     svg.setAttribute('class', 'shrink-0');
     svg.setAttribute('data-lt-icon-source', 'native-builtin');

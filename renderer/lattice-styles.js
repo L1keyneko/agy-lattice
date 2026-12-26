@@ -43,6 +43,9 @@
   --lt-shine-violet: #a97dd1;
   --lt-shine-magenta: #c876ba;
   --lt-shine-red: #e86f8c;
+  --lt-stick-c1: var(--lt-shine-c1);
+  --lt-stick-c2: var(--lt-shine-indigo);
+  --lt-stick-c3: var(--lt-shine-red);
   --lt-aurora-c1: #ff0080;
   --lt-aurora-c2: #7928ca;
   --lt-aurora-c3: #0070f3;
@@ -72,6 +75,9 @@
   --lt-shine-violet: #a97dd1;
   --lt-shine-magenta: #c876ba;
   --lt-shine-red: #e86f8c;
+  --lt-stick-c1: var(--lt-shine-c1);
+  --lt-stick-c2: var(--lt-shine-indigo);
+  --lt-stick-c3: var(--lt-shine-red);
 }
 [data-lattice-shine="starlight"] {
   --lt-shine-c1: #0ea5e9;
@@ -81,6 +87,9 @@
   --lt-shine-violet: #a855f7;
   --lt-shine-magenta: #d946ef;
   --lt-shine-red: #f43f5e;
+  --lt-stick-c1: var(--lt-shine-c1);
+  --lt-stick-c2: var(--lt-shine-indigo);
+  --lt-stick-c3: var(--lt-shine-magenta);
 }
 [data-lattice-shine="celadon"] {
   --lt-shine-c1: #84fab0;
@@ -90,6 +99,9 @@
   --lt-shine-violet: #c2b3e8;
   --lt-shine-magenta: #e5a6b8;
   --lt-shine-red: #f28b6e;
+  --lt-stick-c1: light-dark(color-mix(in srgb, var(--lt-shine-c1) 74%, #0d9488), var(--lt-shine-c1));
+  --lt-stick-c2: light-dark(color-mix(in srgb, var(--lt-shine-blue) 76%, #0284c7), var(--lt-shine-blue));
+  --lt-stick-c3: light-dark(color-mix(in srgb, var(--lt-shine-violet) 78%, #7c3aed), var(--lt-shine-violet));
 }
 [data-lattice-shine="mist"] {
   --lt-shine-c1: #f5f7fa;
@@ -99,6 +111,9 @@
   --lt-shine-violet: #cab8cd;
   --lt-shine-magenta: #d9a7b0;
   --lt-shine-red: #e08a7e;
+  --lt-stick-c1: light-dark(color-mix(in srgb, var(--lt-shine-blue) 68%, #475569), var(--lt-shine-c1));
+  --lt-stick-c2: light-dark(color-mix(in srgb, var(--lt-shine-indigo) 68%, #475569), var(--lt-shine-blue));
+  --lt-stick-c3: light-dark(color-mix(in srgb, var(--lt-shine-red) 78%, #6b4c57), var(--lt-shine-red));
 }
 
 /* === 间距缩进预设：原生（native，由宿主原生字体/字号/字重/行高完全接管）、适配（adaptive）、紧凑（compact） === */
@@ -701,7 +716,7 @@
   color: var(--lt-fg-secondary);
 }
 
-/* 局部标记 Stick 占位图标（位于标题前方） */
+/* 局部标记 Stick 占位图标（位于标题前方，随用户配色方案呈现渐变） */
 .lt-stick-icon {
   display: inline-flex;
   align-items: center;
@@ -709,8 +724,17 @@
   width: 13px;
   height: 13px;
   flex-shrink: 0;
-  color: var(--lt-primary);
-  opacity: 0.92;
+  color: var(--lt-stick-c2, var(--lt-primary));
+  opacity: 0.96;
+}
+.lt-stick-stop-1 {
+  stop-color: var(--lt-stick-c1, var(--lt-shine-c1));
+}
+.lt-stick-stop-2 {
+  stop-color: var(--lt-stick-c2, var(--lt-shine-indigo));
+}
+.lt-stick-stop-3 {
+  stop-color: var(--lt-stick-c3, var(--lt-shine-red));
 }
 
 .lt-row-title {
