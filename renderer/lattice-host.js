@@ -425,6 +425,8 @@
     const localCompletedUnreadByCid = new Map();
     const localReadAtByCid = new Map();
     const localUnreadOverrideByCid = new Map();
+    let lastObservedActiveCid = '';
+    let hasObservedActiveCid = false;
     let optimisticTitleSeq = 0;
     const OPTIMISTIC_TITLE_TTL_MS = 15000;
     const UNREAD_OVERRIDE_TTL_MS = 15000;
@@ -886,6 +888,10 @@
       const st = safe(() => store?.getState?.());
       const summaries = readSummariesMap(st) || {};
       const activeCid = getActiveCascadeId();
+      const switchedToActiveCid =
+        hasObservedActiveCid && activeCid && activeCid !== lastObservedActiveCid ? activeCid : '';
+      lastObservedActiveCid = activeCid;
+      hasObservedActiveCid = true;
       const nativeUnreadMap = readNativeUnreadMap();
       const visibleConversations = [];
       const allConvIds = [];
@@ -964,19 +970,24 @@
           runningSince = runningSinceByCid.get(cid) || 0;
         } else {
           runningSinceByCid.delete(cid);
-          if (isActive) {
-            localCompletedUnreadByCid.delete(cid);
-            if (!markedUnread) {
-              localReadAtByCid.set(cid, Math.max(localReadAtByCid.get(cid) || 0, responseAt, Date.now()));
-            }
-          } else if (wasRunning) {
+          if (wasRunning) {
+            // 无论是否为当前打开的会话，刚从 running -> idle 完成时都先进入未读，待用户交互或切走再切回后才已读
             localCompletedUnreadByCid.set(cid, Math.max(responseAt, Date.now()));
           }
         }
 
         const nativeUnread = nativeUnreadMap.has(cid) ? nativeUnreadMap.get(cid) : null;
-        if (nativeUnread === false) {
+
+        if (!running && cid === switchedToActiveCid) {
+          // 切到其他会话后再切入/切回本会话 -> 标记为已读（含手动标记的未读）
+          const nowMs = Date.now();
+          const hadManualOrHostUnread =
+            markedUnread || localUnreadOverrideByCid.get(cid)?.unread === true || nativeUnread === true;
           localCompletedUnreadByCid.delete(cid);
+          localReadAtByCid.set(cid, Math.max(localReadAtByCid.get(cid) || 0, responseAt, nowMs));
+          if (hadManualOrHostUnread) {
+            void setConversationUnread(cid, false);
+          }
         }
 
         const explicitHostUnread = readBooleanFlag(s, UNREAD_BOOL_KEYS);
@@ -1004,6 +1015,8 @@
           unread = true;
         } else if (running) {
           unread = false;
+        } else if (completedUnread) {
+          unread = true;
         } else if (nativeUnread !== null) {
           unread = nativeUnread;
         } else if (isActive) {
@@ -1011,7 +1024,7 @@
         } else if (explicitHostUnread !== null) {
           unread = explicitHostUnread;
         } else {
-          unread = timestampUnread || completedUnread;
+          unread = timestampUnread;
         }
 
         const unreadAt = unread
@@ -1380,6 +1393,22 @@
       });
       if (withViewTime.ok) return withViewTime;
       return updateAnnotations(cid, { markedAsUnread: false });
+    };
+
+    const markConversationReadByInteraction = (cid) => {
+      if (!cid) return Promise.resolve({ ok: false });
+      const now = Date.now();
+      const baselineResponseAt = readSummaryResponseAt(cid);
+      const st = safe(() => store?.getState?.());
+      const s = readSummariesMap(st)?.[cid];
+      const hostMarkedUnread = Boolean(s?.annotations?.markedAsUnread);
+      const hadOverrideUnread = localUnreadOverrideByCid.get(cid)?.unread === true;
+      localCompletedUnreadByCid.delete(cid);
+      localReadAtByCid.set(cid, Math.max(localReadAtByCid.get(cid) || 0, now, baselineResponseAt));
+      if (hostMarkedUnread || hadOverrideUnread) {
+        return setConversationUnread(cid, false);
+      }
+      return Promise.resolve({ ok: true, localOnly: true });
     };
 
     function isProjectPinned(projectId) {
@@ -2126,6 +2155,7 @@
       isProjectPinned,
       togglePinProject,
       setConversationUnread,
+      markConversationReadByInteraction,
       renameConversation,
       stopConversation,
       deleteConversation,

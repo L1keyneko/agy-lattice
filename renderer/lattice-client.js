@@ -3831,6 +3831,34 @@
       return false;
     }
 
+    function isConversationContentTarget(target) {
+      if (!target || target === win) return false;
+      if (target === doc || target === doc.documentElement || target === doc.body) return true;
+      if (typeof target.closest !== 'function') return false;
+      if (target.closest('[data-lattice-owned="1"]')) return false;
+      if (target.closest(Host.SIDEBAR_SEL) || target.closest(Host.NAV_SEL)) return false;
+      if (
+        target.closest(
+          'aside, nav, [role="menu"], [role="menubar"], [role="dialog"], [role="alertdialog"], [data-testid="context-menu-popup"], [data-testid="context-menu-submenu-popup"], .agy-overlay'
+        )
+      ) {
+        return false;
+      }
+      return true;
+    }
+
+    function maybeMarkActiveConvReadOnInteraction(target) {
+      if (destroyed || !isConversationContentTarget(target)) return;
+      const activeCid = host.getActiveCascadeId();
+      if (!activeCid) return;
+      const activeConv = currentCatalog.conversations.find((c) => c && c.cascadeId === activeCid);
+      if (!activeConv || !activeConv.unread) return;
+      Promise.resolve(host.markConversationReadByInteraction?.(activeCid)).then(() => {
+        if (!destroyed) scheduleRender(false);
+      });
+      scheduleRender(false);
+    }
+
     // 全局交互与宿主变化监听
     const onDocPointerDown = (e) => {
       cancelPendingScrollRestore();
@@ -3838,18 +3866,25 @@
       if (menu.isOpen() && !menu.containsNode(e.target)) {
         menu.closeAll();
       }
+      maybeMarkActiveConvReadOnInteraction(e.target);
     };
-    const onDocWheel = () => {
+    const onDocWheel = (e) => {
       cancelPendingScrollRestore();
+      maybeMarkActiveConvReadOnInteraction(e?.target);
     };
-    const onDocScroll = () => {
+    const onDocScroll = (e) => {
       hoverCard.hide();
+      maybeMarkActiveConvReadOnInteraction(e?.target);
+    };
+    const onDocFocusIn = (e) => {
+      maybeMarkActiveConvReadOnInteraction(e?.target);
     };
     const onDocInput = (e) => {
       const t = e.target;
       if (t && t.tagName === 'INPUT' && !t.closest?.('[data-lattice-owned="1"]')) {
         scheduleRender(false);
       }
+      maybeMarkActiveConvReadOnInteraction(t);
     };
     const onPopState = () => scheduleRender(false);
     const onFocusBlur = () => {
@@ -3861,6 +3896,7 @@
     doc.addEventListener('pointerdown', onDocPointerDown, true);
     doc.addEventListener('wheel', onDocWheel, { capture: true, passive: true });
     doc.addEventListener('scroll', onDocScroll, true);
+    doc.addEventListener('focusin', onDocFocusIn, true);
     doc.addEventListener('input', onDocInput, true);
     win.addEventListener('popstate', onPopState);
     win.addEventListener('focus', onFocusBlur);
@@ -3870,6 +3906,7 @@
       () => doc.removeEventListener('pointerdown', onDocPointerDown, true),
       () => doc.removeEventListener('wheel', onDocWheel, true),
       () => doc.removeEventListener('scroll', onDocScroll, true),
+      () => doc.removeEventListener('focusin', onDocFocusIn, true),
       () => doc.removeEventListener('input', onDocInput, true),
       () => win.removeEventListener('popstate', onPopState),
       () => win.removeEventListener('focus', onFocusBlur),

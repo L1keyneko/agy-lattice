@@ -3619,3 +3619,141 @@ test('L1/L2/L3 containers show both unread dot and running shine ring when conta
 
   client.teardown();
 });
+
+test('Active conversation stays unread after finishing or manual mark until page interaction or switching away and back', async () => {
+  const { doc, sidebar } = createMiniDom();
+  const now = Date.now();
+  let currentPath = '/c/c1';
+  const win = {
+    document: doc,
+    location: { get pathname() { return currentPath; } },
+    innerWidth: 1200,
+    innerHeight: 800,
+    addEventListener() {},
+    removeEventListener() {},
+    requestAnimationFrame: (fn) => { fn(); return 1; },
+    cancelAnimationFrame() {},
+  };
+
+  // 模拟主聊天区页面和输入框
+  const mainPane = doc.createElement('main');
+  const chatInput = doc.createElement('textarea');
+  mainPane.appendChild(chatInput);
+  doc.body.appendChild(mainPane);
+
+  // 原生侧边栏给 c1 标 data-unread="false"（模拟原生把当前打开会话直接视作已读）
+  const nativeRow1 = doc.createElement('div');
+  nativeRow1.setAttribute('data-testid', 'conversation-row-sidebar');
+  nativeRow1.setAttribute('data-cascade-id', 'c1');
+  nativeRow1.setAttribute('data-unread', 'false');
+  sidebar.appendChild(nativeRow1);
+
+  const summaries = {
+    c1: {
+      title: 'Current Active Chat',
+      projectId: 'p1',
+      status: 'CASCADE_RUN_STATUS_RUNNING',
+      lastModifiedTime: now - 1000,
+      annotations: {},
+    },
+    c2: {
+      title: 'Other Chat',
+      projectId: 'p1',
+      status: 'CASCADE_RUN_STATUS_IDLE',
+      lastModifiedTime: now - 5000,
+      annotations: {},
+    },
+  };
+
+  const annCalls = [];
+  const hostClient = {
+    updateConversationAnnotations: async (cid, ann) => {
+      annCalls.push({ cid, ann });
+      summaries[cid].annotations = { ...(summaries[cid].annotations || {}), ...ann };
+    },
+    deleteCascadeTrajectory: async () => {},
+  };
+
+  const client = mods.client.createLatticeClient({
+    win,
+    doc,
+    mods,
+    hostStore: { getState: () => ({ sidebar: { groupBy: 'projects' }, trajectorySummaries: { summaries } }) },
+    hostServices: {
+      core: {
+        projectManagementService: {
+          projectsStateProvider: {
+            getState: () => [{ project: { id: 'p1', name: 'Workspace One', path: 'D:/p1' } }],
+          },
+        },
+      },
+    },
+    hostClient,
+    boot: {
+      initialPayload: {
+        settings: { activeConversations: { enabled: false } },
+        state: {},
+      },
+    },
+  });
+
+  const rootEl = doc.getElementById('agy-lattice-root');
+  const getC1Dot = () => rootEl.querySelector('.lt-row-conv[data-lt-id="c1"]')?.querySelector('.lt-glow-dot');
+
+  // 1. 当前打开的 c1 从 running 变为 idle 完成 -> 必须显示未读提示点（即使原生 data-unread="false"）
+  summaries.c1.status = 'CASCADE_RUN_STATUS_IDLE';
+  summaries.c1.lastModifiedTime = now + 2000;
+  client.scheduleRender(true);
+  assert.equal(getC1Dot()?.getAttribute('data-tone'), 'unread', 'active conversation finishing must show unread dot');
+
+  // 2. 在侧边栏内点击或滚动 -> 不应误消 c1 的未读状态
+  const c1Row = rootEl.querySelector('.lt-row-conv[data-lt-id="c1"]');
+  doc.dispatchEvent('pointerdown', { target: c1Row });
+  doc.dispatchEvent('wheel', { target: rootEl });
+  assert.equal(getC1Dot()?.getAttribute('data-tone'), 'unread', 'sidebar interaction must not mark active conv read');
+
+  // 3. 在打开的会话页面滑动滚轮 -> 立即变为已读
+  doc.dispatchEvent('wheel', { target: mainPane });
+  assert.equal(getC1Dot(), null, 'scrolling main conversation page should mark active conv read');
+
+  // 4. 再次运行完成 -> 切到其他会话 c2 时 c1 仍保持未读 -> 切回 c1 后变为已读
+  summaries.c1.status = 'CASCADE_RUN_STATUS_RUNNING';
+  client.scheduleRender(true);
+  summaries.c1.status = 'CASCADE_RUN_STATUS_IDLE';
+  summaries.c1.lastModifiedTime = now + 6000;
+  client.scheduleRender(true);
+  assert.equal(getC1Dot()?.getAttribute('data-tone'), 'unread');
+
+  currentPath = '/c/c2';
+  client.scheduleRender(true);
+  assert.equal(getC1Dot()?.getAttribute('data-tone'), 'unread', 'switching away without interacting keeps c1 unread');
+
+  currentPath = '/c/c1';
+  client.scheduleRender(true);
+  assert.equal(getC1Dot(), null, 'switching back to c1 marks it read');
+
+  // 5. 手动标记未读同样遵循该规则：点击输入框或切走再切回后自动已读并同步宿主
+  summaries.c1.annotations.markedAsUnread = true;
+  client.scheduleRender(true);
+  assert.equal(getC1Dot()?.getAttribute('data-tone'), 'unread');
+
+  doc.dispatchEvent('pointerdown', { target: chatInput });
+  await new Promise((r) => setTimeout(r, 10));
+  client.scheduleRender(true);
+  assert.equal(getC1Dot(), null, 'clicking composer input clears manual unread');
+  assert.ok(annCalls.some((c) => c.cid === 'c1' && c.ann.markedAsUnread === false), 'host markedAsUnread should be cleared');
+
+  // 手动标记未读后切到 c2 再切回 c1 -> 同样清除手动未读
+  summaries.c1.annotations.markedAsUnread = true;
+  client.scheduleRender(true);
+  assert.equal(getC1Dot()?.getAttribute('data-tone'), 'unread');
+  currentPath = '/c/c2';
+  client.scheduleRender(true);
+  assert.equal(getC1Dot()?.getAttribute('data-tone'), 'unread');
+  currentPath = '/c/c1';
+  client.scheduleRender(true);
+  await new Promise((r) => setTimeout(r, 10));
+  assert.equal(getC1Dot(), null, 'switching away and back clears manual unread');
+
+  client.teardown();
+});
