@@ -2410,7 +2410,7 @@
     function buildTopicBranch(topicNode, { spaceId = '', activeCid = '', prevConvRows = null, refs = null }) {
       const expanded = !topicNode.effectiveCollapsed;
       const countEl = Ui.el(doc, 'span', 'lt-row-count', String(topicNode.totalConvCount));
-      const metaEl = Ui.el(doc, 'span', 'lt-row-meta', null, null, [countEl]);
+      const metaEl = Ui.el(doc, 'span', 'lt-row-meta');
       const stickEl = topicNode.sticked
         ? Ui.el(doc, 'span', 'lt-stick-icon', null, { title: tr('action.stick') }, [Ui.makeIcon(doc, 'stickFilled', 13)])
         : null;
@@ -2418,7 +2418,7 @@
       const chevInlineEl = Ui.el(doc, 'span', 'lt-chev lt-chev-inline', null, { 'data-expanded': expanded ? '1' : '0' }, [
         Ui.makeIcon(doc, 'chevronRight', 12),
       ]);
-      const titleGroupEl = Ui.el(doc, 'span', 'lt-title-group', null, null, [titleEl, chevInlineEl]);
+      const titleGroupEl = Ui.el(doc, 'span', 'lt-title-group', null, null, [titleEl, countEl, chevInlineEl]);
       const btn = Ui.el(doc, 'button', 'lt-row-btn', null, { 'aria-expanded': expanded ? 'true' : 'false' }, [
         Ui.el(doc, 'span', 'lt-chev lt-chev-left', null, { 'data-expanded': expanded ? '1' : '0' }, [Ui.makeIcon(doc, 'chevronRight', 12)]),
         stickEl,
@@ -2513,6 +2513,7 @@
       setAttrIfChanged(ref.row, 'data-unread', projNode.displayIndicator?.status === 'unread' ? '1' : '0');
       setTextIfChanged(ref.titleEl, projNode.name);
       setAttrIfChanged(ref.titleEl, 'title', projNode.name);
+      setTextIfChanged(ref.countEl, String(projNode.items.length));
       if (projNode.sticked && !ref.stickEl) {
         ref.stickEl = Ui.el(doc, 'span', 'lt-stick-icon', null, { title: tr('action.stick') }, [Ui.makeIcon(doc, 'stickFilled', 13)]);
         ref.btn.insertBefore(ref.stickEl, ref.iconEl);
@@ -2525,17 +2526,19 @@
 
     function buildProjectBranch(projNode, { spaceId = '', activeCid = '', prevConvRows = null, refs = null }) {
       const expanded = !projNode.effectiveCollapsed;
+      const countEl = Ui.el(doc, 'span', 'lt-row-count', String(projNode.items.length));
       const metaEl = Ui.el(doc, 'span', 'lt-row-meta');
       const stickEl = projNode.sticked
         ? Ui.el(doc, 'span', 'lt-stick-icon', null, { title: tr('action.stick') }, [Ui.makeIcon(doc, 'stickFilled', 13)])
         : null;
       const iconEl = Ui.el(doc, 'span', 'lt-icon', null, null, [Ui.makeIcon(doc, expanded ? 'folderOpen' : 'folder', 16)]);
       const titleEl = Ui.el(doc, 'span', 'lt-row-title', projNode.name, { title: projNode.name });
+      const titleGroupEl = Ui.el(doc, 'span', 'lt-title-group', null, null, [titleEl, countEl]);
       const btn = Ui.el(doc, 'button', 'lt-row-btn', null, { 'aria-expanded': expanded ? 'true' : 'false' }, [
         Ui.el(doc, 'span', 'lt-chev lt-chev-left', null, { 'data-expanded': expanded ? '1' : '0' }, [Ui.makeIcon(doc, 'chevronRight', 12)]),
         stickEl,
         iconEl,
-        titleEl,
+        titleGroupEl,
         metaEl,
       ]);
 
@@ -2563,7 +2566,7 @@
 
       const ctx = { projNode, spaceId };
       if (refs) {
-        refs.projects.set(projNode.id, { row, btn, titleEl, iconEl, metaEl, stickEl, ctx });
+        refs.projects.set(projNode.id, { row, btn, titleEl, titleGroupEl, countEl, iconEl, metaEl, stickEl, ctx });
       }
 
       const projGraphBtn = Ui.makeIconBtn(doc, 'graph', 16, tr('action.viewGraph'), () =>
@@ -2653,7 +2656,7 @@
     function buildSpaceBranch(spaceNode, { activeCid = '', prevConvRows = null, refs = null }) {
       const expanded = !spaceNode.effectiveCollapsed;
       const countEl = Ui.el(doc, 'span', 'lt-row-count', String(spaceNode.totalProjectCount));
-      const metaEl = Ui.el(doc, 'span', 'lt-row-meta', null, null, [countEl]);
+      const metaEl = Ui.el(doc, 'span', 'lt-row-meta');
       const stickEl = spaceNode.sticked
         ? Ui.el(doc, 'span', 'lt-stick-icon', null, { title: tr('action.stick') }, [Ui.makeIcon(doc, 'stickFilled', 13)])
         : null;
@@ -2662,7 +2665,7 @@
       const chevInlineEl = Ui.el(doc, 'span', 'lt-chev lt-chev-inline', null, { 'data-expanded': expanded ? '1' : '0' }, [
         Ui.makeIcon(doc, 'chevronRight', 12),
       ]);
-      const titleGroupEl = Ui.el(doc, 'span', 'lt-title-group', null, null, [titleEl, chevInlineEl]);
+      const titleGroupEl = Ui.el(doc, 'span', 'lt-title-group', null, null, [titleEl, countEl, chevInlineEl]);
       const btn = Ui.el(doc, 'button', 'lt-row-btn', null, { 'aria-expanded': expanded ? 'true' : 'false' }, [
         Ui.el(doc, 'span', 'lt-chev lt-chev-left', null, { 'data-expanded': expanded ? '1' : '0' }, [Ui.makeIcon(doc, 'chevronRight', 12)]),
         stickEl,
@@ -2776,6 +2779,7 @@
         toggleBtn,
         chevEl,
         titleEl,
+        titleGroupEl,
         countEl: null,
         metaEl,
         body,
@@ -2807,7 +2811,7 @@
       if (count > 0) {
         if (!refs.countEl) {
           refs.countEl = Ui.el(doc, 'span', 'lt-section-count', String(count));
-          refs.toggleBtn.appendChild(refs.countEl);
+          refs.titleGroupEl.insertBefore(refs.countEl, refs.chevEl);
         } else {
           setTextIfChanged(refs.countEl, String(count));
         }
@@ -2883,11 +2887,13 @@
     }
 
     function patchSectionHeader(ref, { title, count = null, collapsed, indicator }) {
+      setAttrIfChanged(ref.toggleBtn, 'aria-expanded', collapsed ? 'false' : 'true');
+      setAttrIfChanged(ref.chevEl, 'data-expanded', collapsed ? '0' : '1');
       setTextIfChanged(ref.titleEl, title);
       if (count !== null) {
         if (!ref.countEl) {
           ref.countEl = Ui.el(doc, 'span', 'lt-section-count', String(count));
-          ref.toggleBtn.appendChild(ref.countEl);
+          ref.titleGroupEl.insertBefore(ref.countEl, ref.chevEl);
         } else {
           setTextIfChanged(ref.countEl, String(count));
         }
@@ -2904,11 +2910,10 @@
       const chevEl = Ui.el(doc, 'span', 'lt-chev lt-chev-inline', null, { 'data-expanded': collapsed ? '0' : '1' }, [
         Ui.makeIcon(doc, 'chevronRight', 12),
       ]);
-      const titleGroupEl = Ui.el(doc, 'span', 'lt-title-group', null, null, [titleEl, chevEl]);
       const countEl = count !== null ? Ui.el(doc, 'span', 'lt-section-count', String(count)) : null;
+      const titleGroupEl = Ui.el(doc, 'span', 'lt-title-group', null, null, [titleEl, countEl, chevEl]);
       const toggleBtn = Ui.el(doc, 'button', 'lt-section-toggle', null, { 'aria-expanded': collapsed ? 'false' : 'true' }, [
         titleGroupEl,
-        countEl,
       ]);
       toggleBtn.addEventListener('click', (e) => {
         e.preventDefault();
@@ -2926,7 +2931,7 @@
       );
       syncRowIndicator(head, metaEl, collapsed ? indicator : null);
       if (refs) {
-        refs.sections.set(id, { head, toggleBtn, titleEl, countEl, metaEl });
+        refs.sections.set(id, { head, toggleBtn, titleEl, titleGroupEl, chevEl, countEl, metaEl });
       }
       return head;
     }

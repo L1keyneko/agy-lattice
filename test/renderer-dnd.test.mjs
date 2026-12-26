@@ -3319,14 +3319,27 @@ test('stickFilled icon renders unique SVG linearGradient bound to active shinePa
   assert.match(mods.styles.LATTICE_CSS, /\.lt-stick-stop-1\s*\{\s*stop-color:\s*var\(--lt-stick-c1/);
 });
 
-test('Count badge yields to unread/alert indicator dot on rows and collapsed section headers', () => {
+test('Count badge is minimal inline next to title, collapsed-only, includes L2 (topics + ungrouped L4), and yields to dots', () => {
+  // 方案 A：去胶囊化，无背景底色与阴影
+  const countBlockMatch = mods.styles.LATTICE_CSS.match(/\.lt-section-count,\s*\.lt-row-count\s*\{([^}]*)\}/);
+  assert.ok(countBlockMatch, 'count style block should exist');
+  assert.ok(!countBlockMatch[1].includes('background'), 'count should not have pill background');
+  assert.ok(!countBlockMatch[1].includes('box-shadow'), 'count should not have box-shadow');
+
+  // 方案 C：仅折叠态显示，展开态隐藏
+  assert.match(
+    mods.styles.LATTICE_CSS,
+    /\.lt-section-toggle\[aria-expanded="true"\] \.lt-section-count,\s*\.lt-row-btn\[aria-expanded="true"\] \.lt-row-count\s*\{\s*display:\s*none !important;/
+  );
+
+  // 提示点避让规则
   assert.match(
     mods.styles.LATTICE_CSS,
     /\.lt-row\[data-lt-has-dot="1"\] \.lt-row-count[\s\S]*?\.lt-section-head\[data-lt-has-dot="1"\] \.lt-section-count[\s\S]*?display:\s*none !important;/
   );
   assert.match(
     mods.styles.LATTICE_CSS,
-    /\.lt-row-meta:has\(\.lt-glow-dot\) \.lt-row-count[\s\S]*?\.lt-section-head:has\(> \.lt-row-meta \.lt-glow-dot\) \.lt-section-count[\s\S]*?display:\s*none !important;/
+    /\.lt-row:has\(> \.lt-row-btn > \.lt-row-meta \.lt-glow-dot\) \.lt-row-count[\s\S]*?\.lt-section-head:has\(> \.lt-row-meta \.lt-glow-dot\) \.lt-section-count[\s\S]*?display:\s*none !important;/
   );
 
   const { doc } = createMiniDom();
@@ -3366,11 +3379,23 @@ test('Count badge yields to unread/alert indicator dot on rows and collapsed sec
       status: 'CASCADE_RUN_STATUS_RUNNING',
       lastModifiedTime: now - 3_000,
     },
-    'c-idle': {
-      title: 'Idle conv',
+    'c-idle-in-topic-1': {
+      title: 'Topic conv 1',
       projectId: 'p4',
       status: 'CASCADE_RUN_STATUS_IDLE',
       lastModifiedTime: now - 2_000,
+    },
+    'c-idle-in-topic-2': {
+      title: 'Topic conv 2',
+      projectId: 'p4',
+      status: 'CASCADE_RUN_STATUS_IDLE',
+      lastModifiedTime: now - 1_500,
+    },
+    'c-idle-ungrouped': {
+      title: 'Ungrouped L4 conv',
+      projectId: 'p4',
+      status: 'CASCADE_RUN_STATUS_IDLE',
+      lastModifiedTime: now - 1_000,
     },
   };
 
@@ -3405,13 +3430,23 @@ test('Count badge yields to unread/alert indicator dot on rows and collapsed sec
               { id: 'sp-unread', name: 'Space Unread', collapsed: true, manualUnread: true },
               { id: 'sp-wait', name: 'Space Wait', collapsed: true },
               { id: 'sp-run', name: 'Space Run', collapsed: true },
-              { id: 'sp-idle', name: 'Space Idle', collapsed: true },
+              { id: 'sp-idle', name: 'Space Idle', collapsed: false },
             ],
             projectToSpace: {
               p1: 'sp-unread',
               p2: 'sp-wait',
               p3: 'sp-run',
               p4: 'sp-idle',
+            },
+            projectMeta: {
+              p4: { collapsed: true },
+            },
+            topicsByProject: {
+              p4: [{ id: 't-p4', name: 'Topic in P4', collapsed: true }],
+            },
+            convToTopic: {
+              'c-idle-in-topic-1': 't-p4',
+              'c-idle-in-topic-2': 't-p4',
             },
           },
           conversationsScope: {
@@ -3427,7 +3462,8 @@ test('Count badge yields to unread/alert indicator dot on rows and collapsed sec
 
   const rootEl = doc.getElementById('agy-lattice-root');
   const activeHead = doc.getElementById('agy-lattice-active-root')?.querySelector('.lt-section-head');
-  assert.ok(activeHead?.querySelector('.lt-section-count'), 'collapsed active header should render count badge');
+  const activeCountEl = activeHead?.querySelector('.lt-title-group')?.querySelector('.lt-section-count');
+  assert.ok(activeCountEl, 'active count should sit inside title-group');
   assert.ok(activeHead?.querySelector('.lt-glow-dot'), 'collapsed active header should render alert/unread dot');
   assert.equal(activeHead?.getAttribute('data-lt-has-dot'), '1', 'active header with dot should hide count');
 
@@ -3436,13 +3472,28 @@ test('Count badge yields to unread/alert indicator dot on rows and collapsed sec
   const spRun = rootEl.querySelector('.lt-row-space[data-lt-id="sp-run"]');
   const spIdle = rootEl.querySelector('.lt-row-space[data-lt-id="sp-idle"]');
 
+  // 方案 B：L1 Space 计数位于 .lt-title-group 内，不再位于 .lt-row-meta 内
+  assert.ok(spUnread?.querySelector('.lt-title-group')?.querySelector('.lt-row-count'));
+  assert.equal(spUnread?.querySelector('.lt-row-meta')?.querySelector('.lt-row-count'), null);
   assert.equal(spUnread?.getAttribute('data-lt-has-dot'), '1', 'unread space row should mark data-lt-has-dot');
   assert.equal(spWait?.getAttribute('data-lt-has-dot'), '1', 'waiting/error space row should mark data-lt-has-dot');
   assert.equal(spRun?.getAttribute('data-lt-has-dot'), null, 'running-only space row has no dot so count stays visible');
-  assert.equal(spIdle?.getAttribute('data-lt-has-dot'), null, 'idle space row has no dot so count stays visible');
+  assert.equal(spIdle?.getAttribute('data-lt-has-dot'), null, 'idle space row has no dot');
+  assert.equal(spIdle?.querySelector('.lt-row-btn')?.getAttribute('aria-expanded'), 'true', 'expanded space hides count via aria-expanded=true');
 
+  // L2 Project：显示直接子项计数（1 个 L3 主题 + 1 个无主题 L4 会话 = 2），且位于 .lt-title-group 内
+  const projP4 = rootEl.querySelector('.lt-row-project[data-lt-id="p4"]');
+  const projCountEl = projP4?.querySelector('.lt-title-group')?.querySelector('.lt-row-count');
+  assert.ok(projCountEl, 'L2 project row should render count inside title-group');
+  assert.equal(projP4?.querySelector('.lt-row-meta')?.querySelector('.lt-row-count'), null);
+  assert.equal(projCountEl.textContent, '2', 'L2 count should equal L3 topics + ungrouped L4 conversations');
+  assert.equal(projP4?.querySelector('.lt-row-btn')?.getAttribute('aria-expanded'), 'false');
+
+  // L3 Topic：计数位于 .lt-title-group 内
   const tUnread = rootEl.querySelector('.lt-row-topic[data-lt-id="t-unread"]');
   const tIdle = rootEl.querySelector('.lt-row-topic[data-lt-id="t-idle"]');
+  assert.ok(tUnread?.querySelector('.lt-title-group')?.querySelector('.lt-row-count'));
+  assert.equal(tUnread?.querySelector('.lt-row-meta')?.querySelector('.lt-row-count'), null);
   assert.equal(tUnread?.getAttribute('data-lt-has-dot'), '1', 'unread topic row should mark data-lt-has-dot');
   assert.equal(tIdle?.getAttribute('data-lt-has-dot'), null, 'idle topic row has no dot so count stays visible');
 

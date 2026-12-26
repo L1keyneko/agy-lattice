@@ -299,18 +299,11 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  min-width: 17px;
-  height: 16px;
-  padding: 0 5px;
-  border-radius: 999px;
-  font-size: 10.5px;
-  font-weight: 550;
+  padding: 0;
+  font-size: 11px;
+  font-weight: 400;
   line-height: 1;
-  color: var(--lt-fg-muted);
-  background: color-mix(in srgb, var(--lt-fg) 8%, transparent);
-  box-shadow:
-    inset 0 0 0 1px color-mix(in srgb, var(--lt-fg) 7%, transparent),
-    0 1px 2px rgba(0, 0, 0, 0.14);
+  color: color-mix(in srgb, var(--lt-fg) 40%, transparent);
   font-variant-numeric: tabular-nums;
   flex-shrink: 0;
 }
@@ -707,9 +700,15 @@
   display: none !important;
 }
 
+/* 仅在折叠态显示内容计数，展开态隐藏以降低视觉噪音 */
+.lt-section-toggle[aria-expanded="true"] .lt-section-count,
+.lt-row-btn[aria-expanded="true"] .lt-row-count {
+  display: none !important;
+}
+
 /* 内容计数与未读 / 错误 / 等待中提示点同时存在时，隐藏内容计数做出避让 */
 .lt-row[data-lt-has-dot="1"] .lt-row-count,
-.lt-row-meta:has(.lt-glow-dot) .lt-row-count,
+.lt-row:has(> .lt-row-btn > .lt-row-meta .lt-glow-dot) .lt-row-count,
 .lt-section-head[data-lt-has-dot="1"] .lt-section-count,
 .lt-section-head:has(> .lt-row-meta .lt-glow-dot) .lt-section-count {
   display: none !important;
