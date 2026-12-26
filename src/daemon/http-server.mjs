@@ -5,7 +5,7 @@ import { redactSecretText } from '../shared/fs-safe.mjs';
 const LOCAL_HOST_RE = /^(?:127\.0\.0\.1|localhost|\[::1\])(?::\d+)?$/i;
 const LOCAL_ORIGIN_RE = /^(?:vscode-file:\/\/|app:\/\/|file:\/\/|https?:\/\/(?:127\.0\.0\.1|localhost|\[::1\])(?::\d+)?(?:\/|$))/i;
 const MAX_BODY_BYTES = 512 * 1024;
-const MAX_SSE_CLIENTS = 3;
+const MAX_SSE_CLIENTS = 6;
 
 export function validateHostHeader(hostHeader) {
   if (typeof hostHeader !== 'string') return false;
@@ -116,7 +116,10 @@ export function createLocalHttpServer({
   authToken = crypto.randomBytes(24).toString('hex'),
   getHealth = () => ({ ok: true }),
   getFullPayload = () => ({}),
+  getGraphMetrics = async () => ({ conversations: {}, sharedFiles: [] }),
   getSettingsHtml = null,
+  getGraphHtml = null,
+  onGraphAction = async () => ({ ok: true }),
   onUpdateSettings = async () => ({ ok: true }),
   onPatch = async () => ({ ok: true }),
   onExport = async () => ({}),
@@ -184,6 +187,16 @@ export function createLocalHttpServer({
         return;
       }
 
+      if (pathname === '/graph.html' && typeof getGraphHtml === 'function') {
+        if (method !== 'GET' && method !== 'HEAD') {
+          sendJson(res, 405, { ok: false, error: 'Method not allowed' }, extraHeaders);
+          return;
+        }
+        const html = await getGraphHtml();
+        sendText(res, 200, 'text/html; charset=utf-8', html, extraHeaders, method === 'HEAD');
+        return;
+      }
+
       if (pathname === '/health') {
         if (method !== 'GET' && method !== 'HEAD') {
           sendJson(res, 405, { ok: false, error: 'Method not allowed' }, extraHeaders);
@@ -201,6 +214,16 @@ export function createLocalHttpServer({
         }
         const payload = await getFullPayload();
         sendJson(res, 200, { ok: true, ...payload }, extraHeaders, method === 'HEAD');
+        return;
+      }
+
+      if (pathname === '/api/graph-metrics') {
+        if (method !== 'GET' && method !== 'HEAD') {
+          sendJson(res, 405, { ok: false, error: 'Method not allowed' }, extraHeaders);
+          return;
+        }
+        const metrics = await getGraphMetrics();
+        sendJson(res, 200, { ok: true, metrics }, extraHeaders, method === 'HEAD');
         return;
       }
 
@@ -263,6 +286,7 @@ export function createLocalHttpServer({
       if (
         pathname === '/api/settings' ||
         pathname === '/api/patch' ||
+        pathname === '/api/graph-action' ||
         pathname === '/api/import' ||
         pathname === '/api/reset' ||
         pathname === '/api/reinject' ||
@@ -289,6 +313,11 @@ export function createLocalHttpServer({
         }
         if (pathname === '/api/patch') {
           const result = await onPatch(body);
+          sendJson(res, result.ok === false ? 400 : 200, result, extraHeaders);
+          return;
+        }
+        if (pathname === '/api/graph-action') {
+          const result = await onGraphAction(body);
           sendJson(res, result.ok === false ? 400 : 200, result, extraHeaders);
           return;
         }

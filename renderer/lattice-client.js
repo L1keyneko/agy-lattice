@@ -16,6 +16,9 @@
     const Host = mods.host;
     const Ui = mods.ui;
     const Dnd = mods.dnd;
+    const GraphEngine = mods.graphEngine || null;
+    const GraphCanvas = mods.graphCanvas || null;
+    const GraphDrawer = mods.graphDrawer || null;
 
     if (!doc || !I18n || !Engine || !Styles || !Host || !Ui || !Dnd) {
       return null;
@@ -37,6 +40,7 @@
     let lastSortingMode = settings.sorting?.mode || 'active';
     let tempExpandedIds = new Set();
     let pendingLocateCid = '';
+    let pendingLocateTarget = null;
     let pendingNewConvTopic = null;
     let editingKey = '';
     let renderRaf = 0;
@@ -70,6 +74,7 @@
     const cleanups = [];
     const menu = Ui.createMenuManager(win, doc, {
       onClose: () => {
+        if (graphDrawer) graphDrawer.clearPinnedFocus?.();
         if (renderDeferredWhileMenuOpen && !editingKey && !destroyed) {
           renderDeferredWhileMenuOpen = false;
           scheduleRender(false);
@@ -364,6 +369,31 @@
       lastThemeSig = sig;
       host.restoreCachedNativeMenuStyles?.();
       sendBridge('hostThemeSync', meta);
+    }
+
+    let lastCatalogSyncSig = '';
+    function syncCatalogToSidecar(force = false) {
+      if (destroyed || !currentCatalog) return;
+      const projects = (currentCatalog.projects || []).map((p) => ({
+        id: p.id,
+        name: p.name || p.id,
+        pinned: Boolean(p.pinned || p.isPinned),
+      }));
+      const conversations = (currentCatalog.conversations || []).map((c) => ({
+        cascadeId: c.cascadeId,
+        projectId: c.projectId || '',
+        title: c.title || '',
+        running: Boolean(c.running),
+        hasError: Boolean(c.hasError),
+        createdAt: Number(c.createdAt) || 0,
+        updatedAt: Number(c.updatedAt) || 0,
+        archived: Boolean(c.archived),
+      }));
+      const payload = { projects, conversations };
+      const sig = JSON.stringify(payload);
+      if (!force && sig === lastCatalogSyncSig) return;
+      lastCatalogSyncSig = sig;
+      sendBridge('hostCatalogSync', payload);
     }
 
     function syncNativeIcons(extraRoot = null, { rebuildOnChange = false } = {}) {
@@ -1344,6 +1374,12 @@
       menu.open(
         anchor,
         [
+          {
+            icon: 'graph',
+            label: tr('action.viewGraph'),
+            onClick: () => openGraph({ kind: 'domain', spaceId: spaceNode.id }),
+          },
+          { sep: true },
           { icon: 'edit', label: tr('action.rename'), onClick: () => promptRenameSpace(spaceNode) },
           {
             icon: 'stick',
@@ -1407,6 +1443,11 @@
           icon: 'stick',
           label: projNode.sticked ? tr('action.unstick') : tr('action.stick'),
           onClick: () => dispatchPatch({ type: 'toggleStick', targetType: 'project', id: projNode.id }),
+        },
+        {
+          icon: 'graph',
+          label: tr('action.viewGraph'),
+          onClick: () => openGraph({ kind: 'core', projectId: projNode.id }),
         },
         {
           icon: 'copy',
@@ -1540,7 +1581,7 @@
       };
     }
 
-    function openConvMenu(conv, anchor, rowEl, { scope = 'projects', projectId = '', topicId = '', fromActiveZone = false } = {}) {
+    function openConvMenu(conv, anchor, rowEl, { scope = 'projects', projectId = '', topicId = '', fromActiveZone = false, fromGraph = false } = {}) {
       hoverCard.hide();
       const aff = resolveConvAffiliation(conv, { scope, projectId, topicId });
       const resolvedScope = aff.scope;
@@ -1638,7 +1679,23 @@
         {
           icon: 'edit',
           label: tr('action.rename'),
-          onClick: () => startInlineRenameConv(conv, rowEl, { fromActiveZone }),
+          onClick: () => {
+            if (fromGraph) {
+              Ui.openNameModal(doc, {
+                title: tr('dialog.renameConvTitle'),
+                initialValue: conv.title || '',
+                placeholder: tr('dialog.namePlaceholder'),
+                confirmLabel: tr('common.save'),
+                cancelLabel: tr('common.cancel'),
+                emptyError: tr('dialog.nameEmptyError'),
+                onSubmit: (val) => {
+                  host.renameConversation(conv.cascadeId, val).then(() => scheduleRender(true));
+                },
+              });
+            } else {
+              startInlineRenameConv(conv, rowEl, { fromActiveZone });
+            }
+          },
         },
         {
           icon: conv.pinned ? 'unpin' : 'pin',
@@ -2492,8 +2549,13 @@
         refs.projects.set(projNode.id, { row, btn, titleEl, iconEl, metaEl, stickEl, ctx });
       }
 
+      const projGraphBtn = Ui.makeIconBtn(doc, 'graph', 16, tr('action.viewGraph'), () =>
+        openGraph({ kind: 'core', projectId: ctx.projNode.id })
+      );
+      projGraphBtn.setAttribute('data-graph-trigger', '1');
       const actions = Ui.el(doc, 'div', 'lt-row-actions', null, null, [
         Ui.makeIconBtn(doc, 'moreHoriz', 16, tr('action.more'), (b) => openProjectMenu(ctx.projNode, b, row)),
+        projGraphBtn,
         Ui.makeIconBtn(doc, 'topicAdd', 16, tr('action.newTopic'), () => promptCreateTopic('projects', ctx.projNode.id)),
         Ui.makeIconBtn(doc, 'plus', 16, tr('action.newConversation'), () => {
           clearPendingNewConvTopic();
@@ -2618,8 +2680,13 @@
         refs.spaces.set(spaceNode.id, { row, btn, titleEl, countEl, iconEl, metaEl, stickEl, ctx });
       }
 
+      const spaceGraphBtn = Ui.makeIconBtn(doc, 'graph', 16, tr('action.viewGraph'), () =>
+        openGraph({ kind: 'domain', spaceId: ctx.spaceNode.id })
+      );
+      spaceGraphBtn.setAttribute('data-graph-trigger', '1');
       const actions = Ui.el(doc, 'div', 'lt-row-actions', null, null, [
         Ui.makeIconBtn(doc, 'moreHoriz', 16, tr('action.more'), (b) => openSpaceMenu(ctx.spaceNode, b, row)),
+        spaceGraphBtn,
         Ui.makeIconBtn(doc, 'addProject', 16, tr('action.newProject'), (b) => host.triggerNativeAddProject(b)),
       ]);
       row.appendChild(actions);
@@ -3454,16 +3521,47 @@
       }
       suppressNextSortAnim = false;
 
-      // 6. 活跃对话点击定位滚动与闪烁高亮
-      if (pendingLocateCid) {
-        const cid = pendingLocateCid;
+      // 6. 活跃对话点击 / 图谱定位：滚动与一次性工作流光环绕一圈
+      if (pendingLocateCid && !pendingLocateTarget) {
+        pendingLocateTarget = { type: 'conv', id: pendingLocateCid, shineOnce: false };
         pendingLocateCid = '';
-        const targetRow = rootEl.querySelector(`.lt-row-conv[data-lt-id="${cid.replace(/"/g, '\\"')}"]`);
+      }
+      if (pendingLocateTarget) {
+        const target = pendingLocateTarget;
+        pendingLocateTarget = null;
+        const safeId = String(target.id || '').replace(/"/g, '\\"');
+        const clsMap = {
+          space: '.lt-row-space',
+          project: '.lt-row-project',
+          topic: '.lt-row-topic',
+          conv: '.lt-row-conv',
+        };
+        const sel = `${clsMap[target.type] || '.lt-row-conv'}[data-lt-id="${safeId}"]`;
+        const targetRow = rootEl.querySelector(sel);
         if (targetRow) {
           targetRow.scrollIntoView?.({ behavior: 'smooth', block: 'nearest' });
-          targetRow.setAttribute('data-locate-flash', '1');
-          setTimeout(() => targetRow.removeAttribute('data-locate-flash'), 1150);
+          if (target.shineOnce) {
+            const oldRing = targetRow.querySelector('.lt-locate-shine-ring');
+            if (oldRing) oldRing.remove();
+            const ring = doc.createElement('span');
+            ring.className = 'lt-locate-shine-ring';
+            ring.setAttribute('aria-hidden', 'true');
+            const rotor = doc.createElement('span');
+            rotor.className = 'lt-shine-ring-rotor';
+            ring.appendChild(rotor);
+            targetRow.appendChild(ring);
+            setTimeout(() => ring.remove(), 1520);
+          } else {
+            targetRow.setAttribute('data-locate-flash', '1');
+            setTimeout(() => targetRow.removeAttribute('data-locate-flash'), 1150);
+          }
         }
+      }
+
+      syncCatalogToSidecar(false);
+      syncGraphActiveRows();
+      if (graphDrawer && graphDrawer.isOpen()) {
+        graphDrawer.setData({ state, catalog: currentCatalog, settings });
       }
     }
 
@@ -3544,7 +3642,171 @@
         syncMotionPaused();
       }
       scheduleRender(true);
+      if (graphDrawer && graphDrawer.isOpen()) {
+        graphDrawer.setData({ state, catalog: currentCatalog, settings });
+      }
       return true;
+    }
+
+    // === 晶格关系图谱抽屉控制器与左侧栏联动 ===
+    function locateNodeInLeftSidebar(node) {
+      if (!node) return;
+      const scope = node.scope === 'conversations' ? 'conversations' : 'projects';
+      if (node.kind === 'conv') {
+        host.navigateToConversation(node.entityId);
+      }
+      if (!lastTakeoverActive) {
+        toast.show(tr('graph.toast.locatedFallback'));
+        return;
+      }
+      const spaceId =
+        node.kind === 'space'
+          ? node.entityId
+          : node.spaceId || (node.projectId ? state.projectsScope.projectToSpace[node.projectId] || '' : '');
+      const projectId = node.kind === 'project' ? node.entityId : node.projectId || '';
+      const topicId = node.kind === 'topic' ? node.entityId : node.topicId || '';
+      pendingLocateTarget = { type: node.kind, id: node.entityId, shineOnce: true };
+      dispatchPatch({
+        type: 'expandPath',
+        scope,
+        spaceId: scope === 'projects' ? spaceId : '',
+        projectId: scope === 'projects' ? projectId : '',
+        topicId,
+        clearManualUnread: false,
+      });
+      scheduleRender(true);
+    }
+
+    function openGraphNodeMenu(node, pos) {
+      if (!node || !pos) return;
+      const anchor = {
+        getBoundingClientRect: () => ({
+          left: pos.clientX,
+          top: pos.clientY,
+          right: pos.clientX,
+          bottom: pos.clientY,
+          width: 0,
+          height: 0,
+        }),
+      };
+      if (node.kind === 'space') {
+        const sp =
+          currentViewModel?.projectsSection?.spaces?.find((s) => s.id === node.entityId) ||
+          state.projectsScope.spaces.find((s) => s.id === node.entityId);
+        if (sp) openSpaceMenu(sp, anchor, null);
+      } else if (node.kind === 'project') {
+        const allProjs = [
+          ...(currentViewModel?.projectsSection?.ungroupedProjects || []),
+          ...(currentViewModel?.projectsSection?.spaces || []).flatMap((s) => s.projects || []),
+        ];
+        const proj =
+          allProjs.find((p) => p.id === node.entityId) ||
+          currentCatalog.projects.find((p) => p.id === node.entityId);
+        if (proj) openProjectMenu(proj, anchor, null);
+      } else if (node.kind === 'topic') {
+        const scope = node.scope === 'conversations' ? 'conversations' : 'projects';
+        const pool =
+          scope === 'conversations'
+            ? state.conversationsScope.topics
+            : state.projectsScope.topicsByProject[node.projectId] || [];
+        const tp = pool.find((t) => t.id === node.entityId);
+        if (tp) {
+          openTopicMenu({ ...tp, scope, projectId: node.projectId || '' }, anchor, null);
+        }
+      } else if (node.kind === 'conv') {
+        const conv = currentCatalog.conversations.find((c) => c.cascadeId === node.entityId);
+        if (conv) {
+          const scope = node.scope === 'conversations' ? 'conversations' : 'projects';
+          const bucket = scope === 'conversations' ? state.conversationsScope : state.projectsScope;
+          const meta = bucket.convMeta?.[conv.cascadeId] || {};
+          openConvMenu(
+            { ...conv, sticked: Boolean(meta.sticked) },
+            anchor,
+            null,
+            {
+              scope,
+              projectId: node.projectId || '',
+              topicId: node.topicId || '',
+              fromGraph: true,
+            }
+          );
+        }
+      }
+    }
+
+    function syncGraphActiveRows() {
+      const rootEl = doc.getElementById(ROOT_ID);
+      if (!rootEl) return;
+      for (const el of rootEl.querySelectorAll('[data-graph-active="1"]')) {
+        el.removeAttribute('data-graph-active');
+      }
+      if (!graphDrawer || !graphDrawer.isOpen()) return;
+      const view = graphDrawer.getView?.();
+      if (!view || typeof view !== 'object') return;
+      const esc = (s) => (win?.CSS?.escape ? win.CSS.escape(String(s)) : String(s).replace(/["\\]/g, '\\$&'));
+      let targetRow = null;
+      if (view.kind === 'domain' && view.spaceId && view.spaceId !== '__ungrouped__') {
+        targetRow = rootEl.querySelector(`.lt-row-space[data-lt-id="${esc(view.spaceId)}"]`);
+      } else if (view.kind === 'core' && view.projectId && view.projectId !== '__conversations__') {
+        targetRow = rootEl.querySelector(`.lt-row-project[data-lt-id="${esc(view.projectId)}"]`);
+      }
+      if (targetRow) {
+        targetRow.setAttribute('data-graph-active', '1');
+      }
+    }
+
+    const graphDrawer =
+      GraphEngine && GraphCanvas && GraphDrawer
+        ? GraphDrawer.createGraphDrawer({
+            win,
+            doc,
+            Ui,
+            graphEngine: GraphEngine,
+            graphCanvas: GraphCanvas,
+            tr,
+            isDarkMode: () => host.collectHostThemeMeta?.().themeMode !== 'light',
+            isPowerSavingPaused: () => Boolean(settings.powerSavingMode && (doc.hidden || !doc.hasFocus?.())),
+            onRequestMetrics: () => {
+              const conversationIds = currentCatalog.conversations.map((c) => c.cascadeId);
+              sendBridge('requestGraphMetrics', { conversationIds });
+            },
+            onUpdateGraphSettings: (graphPatch) => {
+              updateSettings({ graph: graphPatch });
+            },
+            onOpenConv: (node) => locateNodeInLeftSidebar(node),
+            onLocateNode: (node) => locateNodeInLeftSidebar(node),
+            onOpenNodeMenu: (node, pos) => openGraphNodeMenu(node, pos),
+            onDismissMenus: () => menu.closeAll(),
+            onViewStateChange: () => syncGraphActiveRows(),
+          })
+        : null;
+
+    function openGraph(view = { kind: 'global' }) {
+      if (!graphDrawer) return false;
+      const targetView = view && typeof view === 'object' ? view : { kind: 'global' };
+      graphDrawer.setData({ state, catalog: currentCatalog, settings });
+      const openedNow = graphDrawer.toggle(targetView);
+      if (openedNow) {
+        sendBridge('graphViewSync', { view: targetView });
+      }
+      return openedNow;
+    }
+
+    function applyGraphMetrics(payload) {
+      if (destroyed || !graphDrawer || !payload || typeof payload !== 'object') return false;
+      graphDrawer.setData({ metrics: payload, isMetricsOnly: true });
+      return true;
+    }
+
+    function applyGraphAction(action) {
+      if (destroyed || !action || typeof action !== 'object') return false;
+      if (action.type === 'openConv' || action.type === 'locateNode') {
+        if (action.node && typeof action.node === 'object') {
+          locateNodeInLeftSidebar(action.node);
+          return true;
+        }
+      }
+      return false;
     }
 
     // 全局交互与宿主变化监听
@@ -3681,6 +3943,7 @@
       menu.closeAll();
       hoverCard.hide();
       toast.dismiss();
+      if (graphDrawer) graphDrawer.destroy();
       dnd.destroy();
       host.dispose();
       while (cleanups.length) {
@@ -3697,6 +3960,9 @@
 
     return {
       applySync,
+      applyGraphMetrics,
+      applyGraphAction,
+      openGraph,
       render,
       scheduleRender,
       dispatchPatch,

@@ -14,6 +14,7 @@ const RELEASE_FILES = [
   'README.zh-CN.md',
   'LICENSE',
   'assets/logo.svg',
+  'assets/graph-logo.svg',
   'scripts/setup.mjs',
 ];
 const RELEASE_DIRS = ['bin', 'renderer', 'sidecars', 'src'];

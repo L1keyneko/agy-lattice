@@ -934,6 +934,7 @@
 
         seenCids.add(cid);
         const updatedAt = parseTsMs(s.lastModifiedTime) || parseTsMs(s.updatedAt) || parseTsMs(s.createdTime) || 0;
+        const createdAt = parseTsMs(s.createdTime) || parseTsMs(s.createdAt) || updatedAt;
         const responseAt = Math.max(
           parseTsMs(s.lastAgentResponseTime),
           parseTsMs(s.lastResponseTime),
@@ -1024,6 +1025,7 @@
           cascadeId: cid,
           projectId: matchedPid,
           title: effectiveTitle,
+          createdAt,
           updatedAt,
           unreadAt,
           pinned: Boolean(ann?.pinned),

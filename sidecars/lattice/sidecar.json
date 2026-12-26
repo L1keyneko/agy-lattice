@@ -11,8 +11,13 @@
     "display_name": "AGY Lattice",
     "views": [
       {
-        "title": "AGY Lattice",
+        "title": "Lattice Sidebar",
         "path": "/settings.html",
+        "entrypoint": "SIDECAR_UI_ENTRYPOINT_AUX_PANE"
+      },
+      {
+        "title": "Lattice Graph",
+        "path": "/graph.html",
         "entrypoint": "SIDECAR_UI_ENTRYPOINT_AUX_PANE"
       }
     ]

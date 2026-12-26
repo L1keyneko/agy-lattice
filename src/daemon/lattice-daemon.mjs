@@ -4,10 +4,12 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createCdpInjector } from '../cdp/injector.mjs';
-import { PLUGIN_ID, PLUGIN_VERSION, resolveDefaultDataDir } from '../shared/constants.mjs';
+import { createGraphMetricsIndexer } from '../graph/metrics-indexer.mjs';
+import { PLUGIN_ID, PLUGIN_VERSION, resolveDefaultBrainDir, resolveDefaultDataDir } from '../shared/constants.mjs';
 import { createLatticeStore } from '../store/state-store.mjs';
 import { createReleaseUpdater } from '../updater/release-updater.mjs';
 import { createLocalHttpServer } from './http-server.mjs';
+import { renderGraphPageHtml } from './graph-ui.mjs';
 import { renderSettingsPageHtml } from './settings-ui.mjs';
 
 function resolveDefaultPluginRoot() {
@@ -38,6 +40,7 @@ function resolveInstalledVersion(pluginRoot) {
 export function createLatticeDaemon({
   pluginRoot = resolveDefaultPluginRoot(),
   dataDir = resolveDefaultDataDir(),
+  brainDir = resolveDefaultBrainDir(),
   httpPort = 0,
   cdpPort = null,
   enableCdp = true,
@@ -57,6 +60,11 @@ export function createLatticeDaemon({
     cssTokens: {},
     updatedAt: 0,
   };
+  let hostCatalog = {
+    projects: [],
+    conversations: [],
+    updatedAt: 0,
+  };
 
   let cdp = null;
   let httpServer = null;
@@ -69,6 +77,12 @@ export function createLatticeDaemon({
     onChange: () => {
       broadcastAll().catch(() => {});
     },
+  });
+
+  const graphIndexer = createGraphMetricsIndexer({
+    dataDir,
+    brainDir,
+    logger,
   });
 
   const updater = createReleaseUpdater({
@@ -93,6 +107,7 @@ export function createLatticeDaemon({
       settings: snap.settings,
       state: snap.state,
       hostMeta,
+      catalog: hostCatalog,
       updater: updater.getStatus(),
       cdp: cdp
         ? cdp.getStatus()
@@ -132,7 +147,7 @@ export function createLatticeDaemon({
     }
   }
 
-  function handleBridgeMessage({ type, payload }) {
+  function handleBridgeMessage({ targetId, type, payload }) {
     if (!type) return;
     if (type === 'patch') {
       store.dispatchPatch(payload);
@@ -141,6 +156,25 @@ export function createLatticeDaemon({
     if (type === 'updateSettings') {
       store.updateSettings(payload);
       syncCdpEnabledState().catch(() => {});
+      return;
+    }
+    if (type === 'requestGraphMetrics') {
+      const convIds = Array.isArray(payload?.conversationIds) ? payload.conversationIds : null;
+      const graphSettings = store.getSettings().graph;
+      if (cdp) {
+        const cached = graphIndexer.getMetricsPayload({ conversationIds: convIds, graphSettings });
+        cdp.sendGraphMetrics(targetId, { ...cached, indexing: true }).catch(() => {});
+        graphIndexer
+          .refresh({ conversationIds: convIds })
+          .then(() => {
+            const fresh = graphIndexer.getMetricsPayload({
+              conversationIds: convIds,
+              graphSettings: store.getSettings().graph,
+            });
+            return cdp.sendGraphMetrics(targetId, { ...fresh, indexing: false });
+          })
+          .catch(() => {});
+      }
       return;
     }
     if (type === 'hostThemeSync') {
@@ -161,6 +195,29 @@ export function createLatticeDaemon({
       hostMeta = nextMeta;
       if (changed && httpServer) {
         httpServer.broadcastSse('sync', getFullPayload());
+      }
+      return;
+    }
+    if (type === 'hostCatalogSync') {
+      const nextProjects = Array.isArray(payload?.projects) ? payload.projects : [];
+      const nextConvs = Array.isArray(payload?.conversations) ? payload.conversations : [];
+      const nextSig = JSON.stringify({ projects: nextProjects, conversations: nextConvs });
+      const prevSig = JSON.stringify({ projects: hostCatalog.projects, conversations: hostCatalog.conversations });
+      if (nextSig !== prevSig) {
+        hostCatalog = {
+          projects: nextProjects,
+          conversations: nextConvs,
+          updatedAt: Date.now(),
+        };
+        if (httpServer) {
+          httpServer.broadcastSse('sync', getFullPayload());
+        }
+      }
+      return;
+    }
+    if (type === 'graphViewSync') {
+      if (payload?.view && typeof payload.view === 'object' && httpServer) {
+        httpServer.broadcastSse('graphView', { view: payload.view });
       }
       return;
     }
@@ -198,11 +255,26 @@ export function createLatticeDaemon({
         cdp: cdp ? cdp.getStatus() : null,
       }),
       getFullPayload: () => getFullPayload(),
+      getGraphMetrics: async () => {
+        await graphIndexer.refresh();
+        return graphIndexer.getMetricsPayload({ graphSettings: store.getSettings().graph });
+      },
       getSettingsHtml: () =>
         renderSettingsPageHtml({
           authToken: httpServer.authToken,
           initialPayload: getFullPayload(),
         }),
+      getGraphHtml: () =>
+        renderGraphPageHtml({
+          authToken: httpServer.authToken,
+          initialPayload: getFullPayload(),
+          pluginRoot,
+        }),
+      onGraphAction: async (action) => {
+        if (!cdp) return { ok: true, results: [] };
+        const results = await cdp.sendGraphAction(action);
+        return { ok: true, results };
+      },
       onUpdateSettings: async (patch) => {
         const res = store.updateSettings(patch);
         await syncCdpEnabledState();
@@ -404,6 +476,7 @@ export function createLatticeDaemon({
 
   return {
     store,
+    graphIndexer,
     cdp,
     httpServer,
     updater,

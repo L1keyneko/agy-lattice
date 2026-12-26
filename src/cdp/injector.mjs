@@ -274,6 +274,44 @@ export function createCdpInjector({
     return results;
   }
 
+  /**
+   * 独立按需通道：仅向请求的窗口（或指定 targetId）下发图谱指标载荷，不污染常规 broadcastState。
+   */
+  async function sendGraphMetrics(targetId, payload) {
+    const expr = `(() => { const api = window[${JSON.stringify(WINDOW_GLOBAL_KEY)}]; if (api && typeof api.applyGraphMetrics === 'function') { return api.applyGraphMetrics(${JSON.stringify(payload)}); } return false; })()`;
+    const targets = targetId && attachedTargets.has(targetId)
+      ? [attachedTargets.get(targetId)]
+      : [...attachedTargets.values()];
+    const results = [];
+    for (const entry of targets) {
+      if (!entry) continue;
+      try {
+        const applied = await entry.session.evaluate(expr, false, 3000);
+        results.push({ targetId: entry.targetId, ok: Boolean(applied) });
+      } catch (err) {
+        results.push({ targetId: entry.targetId, ok: false, error: redactSecretText(err && err.message) });
+      }
+    }
+    return results;
+  }
+
+  /**
+   * 从 Aux Pane 图谱页回传节点交互指令（如定位左侧栏、打开会话）至 CDP 注入的宿主窗口。
+   */
+  async function sendGraphAction(action) {
+    const expr = `(() => { const api = window[${JSON.stringify(WINDOW_GLOBAL_KEY)}]; if (api && typeof api.applyGraphAction === 'function') { return api.applyGraphAction(${JSON.stringify(action)}); } return false; })()`;
+    const results = [];
+    for (const entry of attachedTargets.values()) {
+      try {
+        const applied = await entry.session.evaluate(expr, false, 2000);
+        results.push({ targetId: entry.targetId, ok: Boolean(applied) });
+      } catch (err) {
+        results.push({ targetId: entry.targetId, ok: false, error: redactSecretText(err && err.message) });
+      }
+    }
+    return results;
+  }
+
   async function teardownAll() {
     const expr = `(() => { const api = window[${JSON.stringify(WINDOW_GLOBAL_KEY)}]; if (api && typeof api.teardown === 'function') { api.teardown(); return true; } return false; })()`;
     for (const entry of [...attachedTargets.values()]) {
@@ -345,6 +383,8 @@ export function createCdpInjector({
     attachTarget,
     reinjectAll,
     broadcastState,
+    sendGraphMetrics,
+    sendGraphAction,
     teardownAll,
     getStatus,
   };

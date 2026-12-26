@@ -5,7 +5,15 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { PLUGIN_ID, resolveDefaultDataDir } from '../src/shared/constants.mjs';
 
-const CODE_FILES = ['plugin.json', 'package.json', 'README.md', 'README.zh-CN.md', 'LICENSE', 'assets/logo.svg'];
+const CODE_FILES = [
+  'plugin.json',
+  'package.json',
+  'README.md',
+  'README.zh-CN.md',
+  'LICENSE',
+  'assets/logo.svg',
+  'assets/graph-logo.svg',
+];
 const CODE_DIRS = ['bin', 'sidecars', 'src', 'renderer'];
 const PRUNE_DIRS = ['assets', ...CODE_DIRS];
 

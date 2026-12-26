@@ -45,6 +45,9 @@ export function bundleRendererSource({ pluginRoot = resolvePluginRoot() } = {}) 
     'lattice-host.js',
     'lattice-ui.js',
     'lattice-dnd.js',
+    'lattice-graph-engine.js',
+    'lattice-graph-canvas.js',
+    'lattice-graph-drawer.js',
     'lattice-client.js',
   ];
 

@@ -117,6 +117,45 @@ export function createDefaultSettings() {
       autoUpdate: true,
       githubRepo: ENGINE_DEFAULT_GITHUB_REPO,
     },
+    graph: {
+      drawerWidth: 520,
+      navOpen: false,
+      filters: {
+        showTags: false,
+        showSharedFiles: false,
+        showOrphans: true,
+      },
+      appearance: {
+        showArrows: false,
+        textOpacity: 1.0,
+        nodeScale: 1.0,
+        edgeWidthScale: 1.0,
+      },
+      forces: {
+        centerForce: 0.52,
+        repelForce: 10.0,
+        linkForce: 1.0,
+        linkDistance: 500,
+      },
+      sharedFiles: {
+        enabled: false,
+        minSharedConversations: 2,
+        ignoredFiles: [
+          'package.json',
+          'package-lock.json',
+          'pnpm-lock.yaml',
+          'yarn.lock',
+          'bun.lockb',
+          'tsconfig.json',
+          'jsconfig.json',
+          '.gitignore',
+          'README.md',
+          'AGENTS.md',
+          'CLAUDE.md',
+        ],
+        ignoredExtensions: ['.lock', '.log', '.map'],
+      },
+    },
   };
 }
 
@@ -154,6 +193,38 @@ export function normalizeSettings(raw) {
   const upd = isObj(raw.updater) ? raw.updater : {};
   const githubRepo = normalizeGithubRepo(upd.githubRepo) || base.updater.githubRepo;
 
+  const gr = isObj(raw.graph) ? raw.graph : {};
+  const drawerWidth = Math.min(1400, Math.max(320, Math.round(toSafeNum(gr.drawerWidth, base.graph.drawerWidth))));
+  const flt = isObj(gr.filters) ? gr.filters : {};
+  const app = isObj(gr.appearance) ? gr.appearance : {};
+  const frc = isObj(gr.forces) ? gr.forces : {};
+  const sf = isObj(gr.sharedFiles) ? gr.sharedFiles : {};
+  const showSharedFiles =
+    typeof flt.showSharedFiles === 'boolean'
+      ? flt.showSharedFiles
+      : typeof sf.enabled === 'boolean'
+        ? sf.enabled
+        : base.graph.filters.showSharedFiles;
+  const minSharedConversations = Math.min(
+    20,
+    Math.max(2, Math.round(toSafeNum(sf.minSharedConversations, base.graph.sharedFiles.minSharedConversations)))
+  );
+  const ignoredFiles = Array.isArray(sf.ignoredFiles)
+    ? [...new Set(sf.ignoredFiles.map((x) => String(x || '').trim()).filter(Boolean))].slice(0, 200)
+    : [...base.graph.sharedFiles.ignoredFiles];
+  const ignoredExtensions = Array.isArray(sf.ignoredExtensions)
+    ? [
+        ...new Set(
+          sf.ignoredExtensions
+            .map((x) => String(x || '').trim().toLowerCase())
+            .filter(Boolean)
+            .map((x) => (x.startsWith('.') ? x : `.${x}`))
+        ),
+      ].slice(0, 64)
+    : [...base.graph.sharedFiles.ignoredExtensions];
+
+  const clampNum = (v, lo, hi, def) => Math.min(hi, Math.max(lo, toSafeNum(v, def)));
+
   return {
     schemaVersion: 1,
     enabled: raw.enabled !== false,
@@ -182,6 +253,33 @@ export function normalizeSettings(raw) {
     updater: {
       autoUpdate: upd.autoUpdate !== false,
       githubRepo,
+    },
+    graph: {
+      drawerWidth,
+      navOpen: Boolean(gr.navOpen),
+      filters: {
+        showTags: Boolean(flt.showTags),
+        showSharedFiles,
+        showOrphans: flt.showOrphans !== false,
+      },
+      appearance: {
+        showArrows: Boolean(app.showArrows),
+        textOpacity: clampNum(app.textOpacity, 0, 1, base.graph.appearance.textOpacity),
+        nodeScale: clampNum(app.nodeScale, 0.1, 5.0, base.graph.appearance.nodeScale),
+        edgeWidthScale: clampNum(app.edgeWidthScale, 0.1, 5.0, base.graph.appearance.edgeWidthScale),
+      },
+      forces: {
+        centerForce: clampNum(frc.centerForce, 0, 1, base.graph.forces.centerForce),
+        repelForce: clampNum(frc.repelForce, 0, 20, base.graph.forces.repelForce),
+        linkForce: clampNum(frc.linkForce, 0, 1, base.graph.forces.linkForce),
+        linkDistance: Math.round(clampNum(frc.linkDistance, 20, 1000, base.graph.forces.linkDistance)),
+      },
+      sharedFiles: {
+        enabled: showSharedFiles,
+        minSharedConversations,
+        ignoredFiles,
+        ignoredExtensions,
+      },
     },
   };
 }

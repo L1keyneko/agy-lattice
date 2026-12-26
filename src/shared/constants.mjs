@@ -76,6 +76,45 @@ export const DEFAULT_SETTINGS = Object.freeze({
     autoUpdate: true,
     githubRepo: DEFAULT_GITHUB_REPO,
   }),
+  graph: Object.freeze({
+    drawerWidth: 520,
+    navOpen: false,
+    filters: Object.freeze({
+      showTags: false,
+      showSharedFiles: false,
+      showOrphans: true,
+    }),
+    appearance: Object.freeze({
+      showArrows: false,
+      textOpacity: 1.0,
+      nodeScale: 1.0,
+      edgeWidthScale: 1.0,
+    }),
+    forces: Object.freeze({
+      centerForce: 0.52,
+      repelForce: 10.0,
+      linkForce: 1.0,
+      linkDistance: 500,
+    }),
+    sharedFiles: Object.freeze({
+      enabled: false,
+      minSharedConversations: 2,
+      ignoredFiles: Object.freeze([
+        'package.json',
+        'package-lock.json',
+        'pnpm-lock.yaml',
+        'yarn.lock',
+        'bun.lockb',
+        'tsconfig.json',
+        'jsconfig.json',
+        '.gitignore',
+        'README.md',
+        'AGENTS.md',
+        'CLAUDE.md',
+      ]),
+      ignoredExtensions: Object.freeze(['.lock', '.log', '.map']),
+    }),
+  }),
 });
 
 export const DEFAULT_STATE = Object.freeze({
@@ -117,4 +156,11 @@ export function resolveDefaultDataDir({ homeDir = os.homedir(), env = process.en
     return path.resolve(env.AGY_LATTICE_DATA_DIR.trim());
   }
   return path.join(homeDir, '.gemini', 'config', 'agy-lattice');
+}
+
+export function resolveDefaultBrainDir({ homeDir = os.homedir(), env = process.env } = {}) {
+  if (env && typeof env.AGY_LATTICE_BRAIN_DIR === 'string' && env.AGY_LATTICE_BRAIN_DIR.trim()) {
+    return path.resolve(env.AGY_LATTICE_BRAIN_DIR.trim());
+  }
+  return path.join(homeDir, '.gemini', 'antigravity', 'brain');
 }

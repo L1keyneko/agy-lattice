@@ -644,11 +644,11 @@ test('Topic row hides leading topic icon and replaces hover archive button with 
   assert.equal(actionBtns[0].getAttribute('title'), 'More options');
   assert.equal(actionBtns[1].getAttribute('title'), 'New Conversation');
 
-  // 校验 L2 工作区悬浮按钮从左至右顺序：更多、新建主题、新建会话
+  // 校验 L2 工作区悬浮按钮从左至右顺序：更多、查看关系图谱、新建主题、新建会话
   const projRow = doc.querySelector('.lt-row-project');
   assert.deepEqual(
     projRow.querySelectorAll('.lt-icon-btn').map((b) => b.getAttribute('title')),
-    ['More options', 'New Topic', 'New Conversation']
+    ['More options', 'View Relation Graph', 'New Topic', 'New Conversation']
   );
 
   // 3. 点击项目内主题的「+」 -> 导航到该项目新建对话页，新对话创建后自动归入该主题并展开
@@ -2510,6 +2510,7 @@ test('L2 project menu order, Pin Project action, Playlist Add icon, and zh-CN Pr
   assert.deepEqual(seq, [
     'Pin Project',
     'Stick',
+    'View Relation Graph',
     'Copy Project Name',
     'Project Settings',
     'Show in File Explorer',
