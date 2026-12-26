@@ -14,6 +14,12 @@ A left-sidebar workspace and conversation organizer plugin for **Google Antigrav
 
 ### 5-Level Hierarchy & Float Control
 
+<p align="center">
+  <img src="assets/demos/hierarchy-expand.webp" width="300" alt="5-Level Hierarchy Expand">
+  &nbsp;&nbsp;&nbsp;&nbsp;
+  <img src="assets/demos/drag-reorder.webp" width="300" alt="Drag and Drop Reordering">
+</p>
+
 Organize the sidebar into 5 clear levels to categorize conversations precisely and group related workspaces together:
 
 - `L0`: Native root sections (`Pinned`, `Projects`, `Conversations`).
@@ -33,6 +39,10 @@ Other handy details:
 
 ### Active Conversations
 
+<p align="center">
+  <img src="assets/demos/active-running.webp" width="300" alt="Active Conversations Running Glow & Roll-up">
+</p>
+
 Adds an **Active Conversations** section right below the navigation bar, surfacing active sessions in progress so you can quickly check conversations that need your attention.
 
 - **Synchronized navigation**: Active Conversations does not create a separate full copy of your sessions—clicking an item automatically expands and highlights its real position in the hierarchy.
@@ -43,10 +53,18 @@ Adds an **Active Conversations** section right below the navigation bar, surfaci
 
 ### Stick (Local Pinning) & Status Roll-up
 
+<p align="center">
+  <img src="assets/demos/local-stick.webp" width="300" alt="Local Stick Pinning">
+</p>
+
 - **Stick**: Distinct from native global `Pin`, Stick pins an item locally within its own hierarchy level without disrupting its original placement. Supported across L1–L4!
 - **Status roll-up**: Parent Spaces, Projects, and Topics reflect aggregated running, waiting, and unread indicators from their children so progress stays visible even when collapsed.
 
 ### Settings Panel, Data Safety & Auto Update
+
+<p align="center">
+  <img src="assets/demos/settings-scroll.webp" width="420" alt="Settings Aux Pane Overview">
+</p>
 
 - **Built-in Aux Pane Settings**: Open the sidebar settings panel inside Plugins and preview your changes live as you adjust them.
 - **Appearance Customization**: Supports display language, spacing & indentation styles, indent guides, disclosure icons, item counts, color schemes, and more.
@@ -187,7 +205,7 @@ agy-lattice/
 ├── LICENSE                      # MIT License
 ├── README.md                    # English documentation (default)
 ├── README.zh-CN.md              # Simplified Chinese documentation
-├── assets/logo.svg              # Plugin logo
+├── assets/                      # Plugin logo and README demo animations
 ├── bin/agy-lattice.mjs          # CLI entry point (install/uninstall/status/update/start)
 ├── scripts/                     # Setup/deployment and release packaging scripts
 ├── sidecars/lattice/

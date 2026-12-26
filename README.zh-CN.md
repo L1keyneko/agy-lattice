@@ -14,6 +14,12 @@
 
 ### 五层结构框架与上浮控制
 
+<p align="center">
+  <img src="assets/demos/hierarchy-expand.webp" width="300" alt="五层结构依次展开">
+  &nbsp;&nbsp;&nbsp;&nbsp;
+  <img src="assets/demos/drag-reorder.webp" width="300" alt="拖拽排序动效">
+</p>
+
 将侧边栏结构分为 5 层，可以对会话精准分类存放，也可以用于管理相近的工作区：
 
 - `L0`：`Pinned`、`Projects`、`Conversations` 原生根分区。
@@ -33,6 +39,10 @@
 
 ### 活跃会话区
 
+<p align="center">
+  <img src="assets/demos/active-running.webp" width="300" alt="活跃会话区与折叠上层流光提醒">
+</p>
+
 在导航区下方增加了活跃会话区，工作中的活跃会话在此汇总显示，方便快速查看当前需要关注的会话。
 
 - **同步定位跳转**：活跃会话区没有创建完整的会话副本，点击其中的会话时会同步展开并高亮其在真实层级中的位置。
@@ -43,10 +53,18 @@
 
 ### 标记（局部置顶）与状态透传
 
+<p align="center">
+  <img src="assets/demos/local-stick.webp" width="300" alt="会话标记局部置顶">
+</p>
+
 - **标记**：与原生全局 `Pin` 区分的局部置顶，可在当前层级内部置顶标记而不打乱原有归属位置。L1~L4 层级均支持！
 - **父级状态透传**：空间、工作区与主题会自动聚合子级会话的运行中、等待与未读状态，即使折叠也能一眼掌握进展。
 
 ### 设置面板、数据安全与自动更新
+
+<p align="center">
+  <img src="assets/demos/settings-scroll.webp" width="420" alt="侧栏设置面板一览">
+</p>
 
 - **内置侧栏设置面板**：在 Plugins 中打开侧边栏设置面板，可以在调整的过程中同步看到设置效果。
 - **外观自定义**：支持界面语言切换、间距缩进风格、层级引导线、下拉图标、内容计数、配色方案等多种外观设定。
@@ -187,7 +205,7 @@ agy-lattice/
 ├── LICENSE                      # MIT License
 ├── README.md                    # 英文文档（GitHub 默认展示）
 ├── README.zh-CN.md              # 简体中文文档
-├── assets/logo.svg              # 插件 Logo
+├── assets/                      # 插件 Logo 与 README 演示动图
 ├── bin/agy-lattice.mjs          # CLI 命令行入口（install/uninstall/status/update/start）
 ├── scripts/                     # 安装部署与发布打包脚本
 ├── sidecars/lattice/

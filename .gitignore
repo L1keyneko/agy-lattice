@@ -3,6 +3,7 @@ dist/
 release/
 docs/
 tmp-*/
+demo-recorder/
 *.tgz
 *.log
 .DS_Store
