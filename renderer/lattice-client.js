@@ -30,10 +30,38 @@
     const ACTIVE_ROOT_ID = 'agy-lattice-active-root';
     const NEW_CONV_TOPIC_ID = 'agy-lattice-new-conv-topic';
 
+    function toPersistedActivePoolEntries(pool) {
+      if (!Array.isArray(pool)) return [];
+      const out = [];
+      const seen = new Set();
+      for (const entry of pool) {
+        if (!entry || typeof entry !== 'object') continue;
+        const cid = typeof entry.cascadeId === 'string' ? entry.cascadeId.trim() : '';
+        if (!cid || seen.has(cid)) continue;
+        seen.add(cid);
+        out.push({
+          cascadeId: cid,
+          enteredAt: Math.max(0, Math.floor(Number(entry.enteredAt) || 0)),
+          settledAt: Math.max(0, Math.floor(Number(entry.settledAt) || 0)),
+          isSettledRead: Boolean(entry.isSettledRead),
+        });
+      }
+      return out;
+    }
+
+    function serializeActivePool(entries) {
+      if (!Array.isArray(entries) || entries.length === 0) return '';
+      return entries
+        .map((e) => `${e.cascadeId}|${e.enteredAt}|${e.settledAt}|${e.isSettledRead ? 1 : 0}`)
+        .join(';');
+    }
+
     let destroyed = false;
     let settings = Engine.normalizeSettings(boot.initialPayload?.settings);
     let state = Engine.normalizeState(boot.initialPayload?.state);
-    let activePool = [];
+    let activePool = toPersistedActivePoolEntries(state.activePool);
+    let lastPersistedActivePoolSig = serializeActivePool(activePool);
+    let catalogReadyForActivePool = false;
     let activeExpandedMore = false;
     let prevActiveCascadeId = '';
     let prevFloatState = new Map();
@@ -3308,17 +3336,38 @@
       lastSearchQuery = searchQuery;
       if (searchChanged) suppressNextSortAnim = true;
 
-      // 2. 更新活跃对话区状态机
-      const activeResult = Engine.reconcileActivePool({
-        prevPool: activePool,
-        conversations: currentCatalog.conversations,
-        activeCascadeId: activeCid,
-        prevActiveCascadeId,
-        settings,
-        expandedMore: activeExpandedMore,
-        nowMs: Date.now(),
-      });
-      activePool = activeResult.pool;
+      // 2. 更新活跃对话区状态机（冷启动会话摘要未就绪时不覆写持久化记录，变更时原子同步落盘）
+      if (currentCatalog.conversations.length > 0 || currentCatalog.allConvIds.length > 0) {
+        catalogReadyForActivePool = true;
+      }
+      let activeResult;
+      if (!catalogReadyForActivePool && currentCatalog.conversations.length === 0) {
+        activeResult = {
+          pool: activePool,
+          allItems: [],
+          visibleItems: [],
+          hiddenCount: 0,
+          activeCount: 0,
+          topIndicator: { status: 'idle', priority: 0, subtype: '' },
+        };
+      } else {
+        activeResult = Engine.reconcileActivePool({
+          prevPool: activePool,
+          conversations: currentCatalog.conversations,
+          activeCascadeId: activeCid,
+          prevActiveCascadeId,
+          settings,
+          expandedMore: activeExpandedMore,
+          nowMs: Date.now(),
+        });
+        activePool = activeResult.pool;
+        const persistedEntries = toPersistedActivePoolEntries(activePool);
+        const nextPoolSig = serializeActivePool(persistedEntries);
+        if (nextPoolSig !== lastPersistedActivePoolSig) {
+          lastPersistedActivePoolSig = nextPoolSig;
+          dispatchPatch({ type: 'syncActivePool', entries: persistedEntries }, { skipRender: true });
+        }
+      }
       prevActiveCascadeId = activeCid;
 
       // 3. 构建 L0-L4 视图模型（自由模式下同时运行方案 A 活跃上浮检测）
@@ -3653,6 +3702,12 @@
         const incoming = Engine.normalizeState(payload.state);
         if (incoming.revision >= state.revision || incoming.revision === 0) {
           state = incoming;
+          const incomingEntries = toPersistedActivePoolEntries(state.activePool);
+          const incomingPoolSig = serializeActivePool(incomingEntries);
+          if (incomingPoolSig !== lastPersistedActivePoolSig) {
+            activePool = incomingEntries;
+            lastPersistedActivePoolSig = incomingPoolSig;
+          }
         }
       }
       if (payload.settings) {

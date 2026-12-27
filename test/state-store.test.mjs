@@ -115,3 +115,37 @@ test('exportBundle, importBundle, and resetLayout round-trip safely', (t) => {
   assert.equal(store.getSettings().sorting.floatProjects, false);
   assert.equal(store.getState().projectsScope.spaces[0].id, sp.meta.space.id);
 });
+
+test('syncActivePool persists activePool across store reloads and skips no-op writes', (t) => {
+  const dir = makeTempDir();
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+
+  const store1 = createLatticeStore({ dataDir: dir });
+  const entries = [
+    { cascadeId: 'c-active', enteredAt: 1000, settledAt: 0, isSettledRead: false },
+    { cascadeId: 'c-settled', enteredAt: 900, settledAt: 1500, isSettledRead: true },
+  ];
+
+  const r1 = store1.dispatchPatch({ type: 'syncActivePool', entries });
+  assert.equal(r1.ok, true);
+  assert.equal(r1.changed, true);
+  const revAfterFirst = r1.state.revision;
+  assert.equal(r1.state.activePool.length, 2);
+  assert.equal(r1.state.activePool[1].cascadeId, 'c-settled');
+  assert.equal(r1.state.activePool[1].isSettledRead, true);
+
+  // Identical payload must be a no-op (no revision bump)
+  const r2 = store1.dispatchPatch({ type: 'syncActivePool', entries });
+  assert.equal(r2.ok, true);
+  assert.equal(r2.changed, false);
+  assert.equal(r2.state.revision, revAfterFirst);
+
+  // Reload from disk to verify persistence across window/app restarts
+  const store2 = createLatticeStore({ dataDir: dir });
+  const loaded = store2.getState();
+  assert.equal(loaded.activePool.length, 2);
+  assert.deepEqual(loaded.activePool, [
+    { cascadeId: 'c-active', enteredAt: 1000, settledAt: 0, isSettledRead: false },
+    { cascadeId: 'c-settled', enteredAt: 900, settledAt: 1500, isSettledRead: true },
+  ]);
+});

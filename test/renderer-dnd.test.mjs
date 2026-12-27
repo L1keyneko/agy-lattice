@@ -3757,3 +3757,117 @@ test('Active conversation stays unread after finishing or manual mark until page
 
   client.teardown();
 });
+
+test('Active sessions persist via syncActivePool and survive cold-start empty catalog on reopen', () => {
+  const { doc } = createMiniDom();
+  const nav = doc.createElement('div');
+  nav.setAttribute('data-testid', 'sidebar-navigation-items');
+  nav.insertAdjacentElement = (_pos, el) => {
+    doc.body.insertBefore(el, sidebar);
+    return el;
+  };
+  const sidebar = doc.createElement('div');
+  sidebar.setAttribute('data-testid', 'conversation-list-sidebar');
+  const projHeader = doc.createElement('span');
+  projHeader.textContent = 'Projects';
+  sidebar.appendChild(projHeader);
+  doc.body.appendChild(nav);
+  doc.body.appendChild(sidebar);
+
+  let summaries = {};
+  const hostStore = {
+    getState: () => ({
+      trajectorySummaries: { summaries },
+      sidebar: { groupBy: 'projects' },
+    }),
+  };
+  const hostServices = {
+    core: {
+      projectManagementService: {
+        projectsStateProvider: {
+          getState: () => [{ id: 'p1', name: 'Workspace A', path: 'd:/p1' }],
+        },
+      },
+    },
+  };
+  const bridged = [];
+  const win = {
+    document: doc,
+    location: { pathname: '/', href: 'http://localhost/' },
+    addEventListener: () => {},
+    removeEventListener: () => {},
+    requestAnimationFrame: (fn) => {
+      fn();
+      return 1;
+    },
+    cancelAnimationFrame: () => {},
+  };
+
+  const client = mods.client.createLatticeClient({
+    win,
+    doc,
+    mods,
+    hostStore,
+    hostServices,
+    sendBridge: (raw) => bridged.push(JSON.parse(raw)),
+    boot: {
+      initialPayload: {
+        settings: { locale: 'zh-CN', activeConversations: { enabled: true, mode: 'recent_pool', maxItems: 5 } },
+        state: {
+          revision: 3,
+          activePool: [
+            { cascadeId: 'c-prev', enteredAt: 1000, settledAt: 2000, isSettledRead: true },
+          ],
+        },
+      },
+    },
+  });
+
+  // 1. 冷启动首帧 summaries 为空：绝不清空持久化 activePool，也不派发空的 syncActivePool
+  client.render();
+  assert.equal(client.getDebugState().activePool.length, 1);
+  assert.equal(client.getDebugState().activePool[0].cascadeId, 'c-prev');
+  assert.equal(
+    bridged.some((m) => m.type === 'patch' && m.payload?.type === 'syncActivePool'),
+    false,
+    'cold start with empty summaries must not wipe persisted activePool'
+  );
+
+  // 2. 宿主会话摘要加载完成后，原有已读保留项自动恢复显示在活跃会话区
+  const now = Date.now();
+  summaries = {
+    'c-prev': {
+      title: 'Previous Active Chat',
+      projectId: 'p1',
+      status: 'CASCADE_RUN_STATUS_IDLE',
+      lastModifiedTime: now - 5000,
+    },
+    'c-new': {
+      title: 'Running Chat',
+      projectId: 'p1',
+      status: 'CASCADE_RUN_STATUS_RUNNING',
+      lastModifiedTime: now,
+    },
+  };
+  client.render();
+
+  const activeRoot = doc.getElementById('agy-lattice-active-root');
+  assert.ok(activeRoot, 'active root should be mounted');
+  const rows = activeRoot.querySelectorAll('.lt-row-conv');
+  const ids = rows.map((r) => r.getAttribute('data-lt-id'));
+  assert.deepEqual(ids, ['c-new', 'c-prev']);
+
+  // 3. 池内容变化时应派发一次 syncActivePool 落盘；后续无变化重复 render 不重复派发
+  const syncPatches = bridged.filter((m) => m.type === 'patch' && m.payload?.type === 'syncActivePool');
+  assert.equal(syncPatches.length, 1);
+  assert.deepEqual(
+    syncPatches[0].payload.entries.map((e) => e.cascadeId),
+    ['c-new', 'c-prev']
+  );
+
+  client.render();
+  const syncPatchesAfter = bridged.filter((m) => m.type === 'patch' && m.payload?.type === 'syncActivePool');
+  assert.equal(syncPatchesAfter.length, 1, 'no-op render should not re-dispatch syncActivePool');
+
+  client.teardown();
+});

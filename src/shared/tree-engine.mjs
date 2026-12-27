@@ -319,6 +319,7 @@ export function createDefaultState() {
       projects: {},
       conversations: {},
     },
+    activePool: [],
   };
 }
 
@@ -386,6 +387,26 @@ function normalizeConvMetaMap(raw) {
       out[cid] = { sticked, stickOrder };
       count += 1;
     }
+  }
+  return out;
+}
+
+function normalizeActivePool(raw, maxLen = 100) {
+  if (!Array.isArray(raw)) return [];
+  const out = [];
+  const seen = new Set();
+  for (let i = 0; i < raw.length && out.length < maxLen; i++) {
+    const item = raw[i];
+    if (!isObj(item)) continue;
+    const cascadeId = cleanId(item.cascadeId, 128);
+    if (!cascadeId || seen.has(cascadeId)) continue;
+    seen.add(cascadeId);
+    out.push({
+      cascadeId,
+      enteredAt: Math.max(0, Math.floor(toSafeNum(item.enteredAt, 0))),
+      settledAt: Math.max(0, Math.floor(toSafeNum(item.settledAt, 0))),
+      isSettledRead: Boolean(item.isSettledRead),
+    });
   }
   return out;
 }
@@ -597,6 +618,7 @@ export function normalizeState(raw) {
       projects: orphanProjects,
       conversations: orphanConvs,
     },
+    activePool: normalizeActivePool(raw.activePool),
   };
 }
 
@@ -1819,6 +1841,32 @@ export function applyStatePatch(prevState, patch, nowMs = Date.now()) {
         state.conversationsScope.topics,
         state.conversationsScope.convToTopic
       );
+      break;
+    }
+
+    case 'syncActivePool': {
+      const nextPool = normalizeActivePool(patch.entries);
+      const prevPool = Array.isArray(state.activePool) ? state.activePool : [];
+      let same = prevPool.length === nextPool.length;
+      if (same) {
+        for (let i = 0; i < prevPool.length; i++) {
+          const a = prevPool[i];
+          const b = nextPool[i];
+          if (
+            a.cascadeId !== b.cascadeId ||
+            a.enteredAt !== b.enteredAt ||
+            a.settledAt !== b.settledAt ||
+            Boolean(a.isSettledRead) !== Boolean(b.isSettledRead)
+          ) {
+            same = false;
+            break;
+          }
+        }
+      }
+      if (!same) {
+        state.activePool = nextPool;
+        changed = true;
+      }
       break;
     }
 
