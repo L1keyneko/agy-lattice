@@ -314,7 +314,11 @@
         stepIntervalMs,
         onEnd,
       };
-      cam = { tx: width * 0.5, ty: height * 0.5, scale: Math.min(1.05, Math.max(0.48, cam.scale)) };
+      // 保留当前缩放比例与视角，仅在世界原点已偏出可视区时将原点居中
+      flyAnim = null;
+      if (cam.tx < width * 0.1 || cam.tx > width * 0.9 || cam.ty < height * 0.1 || cam.ty > height * 0.9) {
+        cam = { tx: width * 0.5, ty: height * 0.5, scale: cam.scale };
+      }
       requestDraw();
       return true;
     }
