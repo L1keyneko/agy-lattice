@@ -139,13 +139,22 @@ test('Stage 2: energy levels, halo scaling, and convex hull degradation (0/1/2/5
   assert.equal(graphEngine.resolveEnergyLevel(15, true).level, 2);
   assert.equal(graphEngine.resolveEnergyLevel(30, true).level, 3);
   assert.equal(graphEngine.resolveEnergyLevel(60, false).level, 4);
+  assert.notEqual(
+    graphEngine.resolveEnergyLevel(15, true, 'aurora').color,
+    graphEngine.resolveEnergyLevel(15, true, 'celadon').color
+  );
 
   const singleLow = graphEngine.computeHaloRadius(6.5, 0, false);
-  const singleHuge = graphEngine.computeHaloRadius(6.5, 50_000_000, false);
-  const aggHuge = graphEngine.computeHaloRadius(14, 50_000_000, true);
+  const single100k = graphEngine.computeHaloRadius(6.5, 100_000, false);
+  const single1M = graphEngine.computeHaloRadius(6.5, 1_000_000, false);
+  const single10M = graphEngine.computeHaloRadius(6.5, 10_000_000, false);
+  const singleHuge = graphEngine.computeHaloRadius(6.5, 100_000_000, false);
+  const aggSameScale = graphEngine.computeHaloRadius(6.5, 10_000_000, true);
   assert.ok(singleLow >= 6.5 * 1.24);
-  assert.ok(singleHuge <= 6.5 * 3.41);
-  assert.ok(aggHuge <= 14 * 2.61);
+  // 验证按数量级（100k -> 1M -> 10M）增幅严格等价，且收起态与单会话采用同一比例尺
+  assert.ok(Math.abs((single1M - single100k) - (single10M - single1M)) < 0.01);
+  assert.equal(aggSameScale, single10M);
+  assert.ok(singleHuge <= 6.5 * 11.01);
 
   assert.equal(graphEngine.computeRoundedHull([]).kind, 'empty');
   assert.equal(graphEngine.computeRoundedHull([{ x: 1, y: 2 }]).kind, 'circle');
@@ -515,4 +524,68 @@ test('Stage 3+: CDP drawer aligns to sidebar/header without shadow and toggles s
   assert.equal(drawerEl.classList.contains('is-open'), false);
 
   drawer.destroy();
+});
+
+test('Stage 3+: territory repulsion separates children of different parents without interlacing', () => {
+  // 构造两个不同父节点，故意让它们的子节点在初始位置完全交错重叠
+  const nodes = [
+    { id: 'topic:a', kind: 'topic', radius: 5.2, parentId: '' },
+    { id: 'topic:b', kind: 'topic', radius: 5.2, parentId: '' },
+    { id: 'conv:a1', kind: 'conv', radius: 3.2, parentId: 'topic:a' },
+    { id: 'conv:a2', kind: 'conv', radius: 3.2, parentId: 'topic:a' },
+    { id: 'conv:a3', kind: 'conv', radius: 3.2, parentId: 'topic:a' },
+    { id: 'conv:b1', kind: 'conv', radius: 3.2, parentId: 'topic:b' },
+    { id: 'conv:b2', kind: 'conv', radius: 3.2, parentId: 'topic:b' },
+    { id: 'conv:b3', kind: 'conv', radius: 3.2, parentId: 'topic:b' },
+  ];
+  const edges = [
+    { source: 'topic:a', target: 'conv:a1', distFactor: 0.34, baseStrength: 0.72 },
+    { source: 'topic:a', target: 'conv:a2', distFactor: 0.34, baseStrength: 0.72 },
+    { source: 'topic:a', target: 'conv:a3', distFactor: 0.34, baseStrength: 0.72 },
+    { source: 'topic:b', target: 'conv:b1', distFactor: 0.34, baseStrength: 0.72 },
+    { source: 'topic:b', target: 'conv:b2', distFactor: 0.34, baseStrength: 0.72 },
+    { source: 'topic:b', target: 'conv:b3', distFactor: 0.34, baseStrength: 0.72 },
+  ];
+  const hullGroups = [
+    { id: 'topic:a', memberIds: ['topic:a', 'conv:a1', 'conv:a2', 'conv:a3'] },
+    { id: 'topic:b', memberIds: ['topic:b', 'conv:b1', 'conv:b2', 'conv:b3'] },
+  ];
+  // 故意交叉初始化坐标
+  const prevPositions = new Map([
+    ['topic:a', { x: -10, y: 0, vx: 0, vy: 0 }],
+    ['topic:b', { x: 10, y: 0, vx: 0, vy: 0 }],
+    ['conv:a1', { x: 15, y: 5, vx: 0, vy: 0 }],
+    ['conv:a2', { x: 12, y: -6, vx: 0, vy: 0 }],
+    ['conv:a3', { x: 8, y: 8, vx: 0, vy: 0 }],
+    ['conv:b1', { x: -15, y: -5, vx: 0, vy: 0 }],
+    ['conv:b2', { x: -12, y: 6, vx: 0, vy: 0 }],
+    ['conv:b3', { x: -8, y: -8, vx: 0, vy: 0 }],
+  ]);
+
+  const sim = graphEngine.createForceSimulation({
+    nodes,
+    edges,
+    hullGroups,
+    prevPositions,
+    isViewSwitch: false,
+  });
+  sim.tick(90);
+
+  const aMembers = ['topic:a', 'conv:a1', 'conv:a2', 'conv:a3'].map((id) => sim.byId.get(id));
+  const bMembers = ['topic:b', 'conv:b1', 'conv:b2', 'conv:b3'].map((id) => sim.byId.get(id));
+  const ca = {
+    x: aMembers.reduce((s, n) => s + n.x, 0) / aMembers.length,
+    y: aMembers.reduce((s, n) => s + n.y, 0) / aMembers.length,
+  };
+  const cb = {
+    x: bMembers.reduce((s, n) => s + n.x, 0) / bMembers.length,
+    y: bMembers.reduce((s, n) => s + n.y, 0) / bMembers.length,
+  };
+  // 验证每个子节点都更靠近自己的父领地质心，而非对方领地质心（零穿插）
+  for (const n of aMembers) {
+    assert.ok(Math.hypot(n.x - ca.x, n.y - ca.y) < Math.hypot(n.x - cb.x, n.y - cb.y));
+  }
+  for (const n of bMembers) {
+    assert.ok(Math.hypot(n.x - cb.x, n.y - cb.y) < Math.hypot(n.x - ca.x, n.y - ca.y));
+  }
 });

@@ -127,6 +127,8 @@ export function createDefaultSettings() {
       },
       appearance: {
         showArrows: false,
+        showHulls: false,
+        showHotMetrics: false,
         textOpacity: 1.0,
         nodeScale: 1.0,
         edgeWidthScale: 1.0,
@@ -264,6 +266,8 @@ export function normalizeSettings(raw) {
       },
       appearance: {
         showArrows: Boolean(app.showArrows),
+        showHulls: app.showHulls === undefined ? base.graph.appearance.showHulls : Boolean(app.showHulls),
+        showHotMetrics: app.showHotMetrics === undefined ? base.graph.appearance.showHotMetrics : Boolean(app.showHotMetrics),
         textOpacity: clampNum(app.textOpacity, 0, 1, base.graph.appearance.textOpacity),
         nodeScale: clampNum(app.nodeScale, 0.1, 5.0, base.graph.appearance.nodeScale),
         edgeWidthScale: clampNum(app.edgeWidthScale, 0.1, 5.0, base.graph.appearance.edgeWidthScale),

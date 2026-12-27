@@ -8,7 +8,14 @@
   const MIN_WIDTH = 340;
 
   const DEFAULT_FILTERS = Object.freeze({ showTags: false, showSharedFiles: false, showOrphans: true });
-  const DEFAULT_APPEARANCE = Object.freeze({ showArrows: false, textOpacity: 1.0, nodeScale: 1.0, edgeWidthScale: 1.0 });
+  const DEFAULT_APPEARANCE = Object.freeze({
+    showArrows: false,
+    showHulls: false,
+    showHotMetrics: false,
+    textOpacity: 1.0,
+    nodeScale: 1.0,
+    edgeWidthScale: 1.0,
+  });
   const DEFAULT_FORCES = Object.freeze({ centerForce: 0.52, repelForce: 10.0, linkForce: 1.0, linkDistance: 500 });
 
   function formatCompactTokens(num) {
@@ -57,6 +64,7 @@
 
     const collapsedIds = new Set();
     let selectedFacets = new Set();
+    let lockedEnergyLevel = null;
     let lastDataSig = '';
     let pendingRebuildAfterGrowth = false;
 
@@ -77,6 +85,7 @@
     let settingsBtnEl = null;
     let growthBtnEl = null;
     let statusTextEl = null;
+    let legendDots = [];
     let emptyEl = null;
     let tooltipEl = null;
     let renderer = null;
@@ -624,6 +633,14 @@
 
       // 2. 外观下拉栏
       const appearanceSec = buildAccordionSection('appearance', tr('graph.panel.appearance'), null, [
+        buildSwitchRow(tr('graph.appearance.hulls'), cfg.appearance.showHulls, (v) => {
+          applyLocalAppearance({ showHulls: v });
+          onUpdateGraphSettings({ appearance: { showHulls: v } });
+        }),
+        buildSwitchRow(tr('graph.appearance.hotMetrics'), cfg.appearance.showHotMetrics, (v) => {
+          applyLocalAppearance({ showHotMetrics: v });
+          onUpdateGraphSettings({ appearance: { showHotMetrics: v } });
+        }),
         buildSwitchRow(tr('graph.appearance.arrows'), cfg.appearance.showArrows, (v) => {
           applyLocalAppearance({ showArrows: v });
           onUpdateGraphSettings({ appearance: { showArrows: v } });
@@ -715,11 +732,28 @@
       const lines = [];
       if (node.kind === 'conv') {
         lines.push(`${tr('graph.tooltip.turns', { n: node.turns || 0 })} · ${tr('graph.tooltip.tokens', { n: formatCompactTokens(node.tokens) })}`);
-        lines.push(tr('graph.tooltip.hintConv'));
       } else if (node.kind === 'file') {
         lines.push(tr('graph.tooltip.sharedCount', { n: node.meta?.sharedCount || 0 }));
         if (node.meta?.fullPath) lines.push(node.meta.fullPath);
       } else {
+        if (node.kind === 'space') {
+          const parts = [];
+          const pCnt = Number(node.projectCount) || 0;
+          const cCnt = Number(node.aggregatedConvCount) || 0;
+          if (pCnt > 0 || cCnt === 0) parts.push(tr('graph.tooltip.projectsCount', { n: pCnt }));
+          if (cCnt > 0) parts.push(tr('graph.tooltip.convsCount', { n: cCnt }));
+          lines.push(parts.join(' · '));
+        } else if (node.kind === 'project') {
+          const parts = [];
+          const tCnt = Number(node.topicCount) || 0;
+          const cCnt = Number(node.aggregatedConvCount) || 0;
+          if (tCnt > 0) parts.push(tr('graph.tooltip.topicsCount', { n: tCnt }));
+          parts.push(tr('graph.tooltip.convsCount', { n: cCnt }));
+          lines.push(parts.join(' · '));
+        } else if (node.kind === 'topic') {
+          const cCnt = Number(node.aggregatedConvCount) || 0;
+          lines.push(tr('graph.tooltip.convsCount', { n: cCnt }));
+        }
         if (node.showHalo && node.haloAggregated) {
           lines.push(
             tr('graph.tooltip.aggregatedTokens', {
@@ -727,9 +761,6 @@
               c: node.aggregatedConvCount || 0,
             })
           );
-        }
-        if (node.kind === 'space' || node.kind === 'project' || node.kind === 'topic') {
-          lines.push(tr('graph.tooltip.hintContainer'));
         }
       }
 
@@ -753,12 +784,27 @@
       tooltipEl.style.top = `${Math.max(12, Math.min(maxY, pos.clientY + 14))}px`;
     }
 
+    function syncLegendColors() {
+      if (!legendDots.length) return;
+      const paletteKey = currentSettings?.activeConversations?.shinePalette || 'aurora';
+      const list =
+        typeof graphEngine.getEnergyPalette === 'function'
+          ? graphEngine.getEnergyPalette(Boolean(isDarkMode()), paletteKey)
+          : [];
+      for (let i = 0; i < legendDots.length; i++) {
+        if (list[i] && list[i].color) {
+          legendDots[i].style.backgroundColor = list[i].color;
+        }
+      }
+    }
+
     function applyDrawerWidth() {
       if (!drawerEl) return;
       const shinePalette = currentSettings?.activeConversations?.shinePalette || 'aurora';
       if (drawerEl.getAttribute('data-lattice-shine') !== shinePalette) {
         drawerEl.setAttribute('data-lattice-shine', shinePalette);
       }
+      syncLegendColors();
       if (embedded) {
         drawerEl.style.width = '100%';
         drawerEl.style.top = '0px';
@@ -907,22 +953,72 @@
       navPanelEl.appendChild(navListEl);
       drawerEl.appendChild(navPanelEl);
 
-      // 左下角轻量悬浮状态与能级色图例（无底部分隔线）
+      // 左下角轻量悬浮状态与可交互能级色/Token 图例（无底部分隔线）
       const bottomFloat = doc.createElement('div');
       bottomFloat.className = 'lt-graph-float-bl';
       statusTextEl = doc.createElement('span');
       statusTextEl.className = 'lt-graph-status';
       bottomFloat.appendChild(statusTextEl);
+
       const legend = doc.createElement('div');
       legend.className = 'lt-graph-legend';
-      for (const c of ['#7A8EA8', '#48C6EF', '#6F86D6', '#A97DD1', '#F5B952']) {
+      const turnsLabel = doc.createElement('span');
+      turnsLabel.className = 'lt-graph-legend-label';
+      turnsLabel.textContent = tr('graph.legend.turns');
+      legend.appendChild(turnsLabel);
+
+      const energyChips = [
+        { level: 0, text: '0+' },
+        { level: 1, text: '3+' },
+        { level: 2, text: '9+' },
+        { level: 3, text: '21+' },
+        { level: 4, text: '46+' },
+      ];
+      legendDots = [];
+      const chipEls = [];
+      const syncLegendChips = () => {
+        for (const item of chipEls) {
+          item.btn.classList.toggle('is-active', lockedEnergyLevel === item.level);
+        }
+      };
+      for (const item of energyChips) {
+        const chipBtn = doc.createElement('button');
+        chipBtn.type = 'button';
+        chipBtn.className = 'lt-graph-legend-chip';
+        chipBtn.title = `${tr('graph.legend.turns')} ${item.text}`;
         const d = doc.createElement('span');
         d.className = 'lt-graph-legend-dot';
-        d.style.backgroundColor = c;
-        legend.appendChild(d);
+        legendDots.push(d);
+        const txt = doc.createElement('span');
+        txt.textContent = item.text;
+        chipBtn.appendChild(d);
+        chipBtn.appendChild(txt);
+        chipBtn.addEventListener('mouseenter', () => {
+          if (lockedEnergyLevel === null) renderer?.setEnergyFilter?.(item.level);
+        });
+        chipBtn.addEventListener('mouseleave', () => {
+          renderer?.setEnergyFilter?.(lockedEnergyLevel);
+        });
+        chipBtn.addEventListener('click', () => {
+          lockedEnergyLevel = lockedEnergyLevel === item.level ? null : item.level;
+          syncLegendChips();
+          renderer?.setEnergyFilter?.(lockedEnergyLevel);
+        });
+        chipEls.push({ level: item.level, btn: chipBtn });
+        legend.appendChild(chipBtn);
       }
+      const sep = doc.createElement('span');
+      sep.className = 'lt-graph-legend-sep';
+      sep.textContent = '·';
+      legend.appendChild(sep);
+      const haloHint = doc.createElement('span');
+      haloHint.className = 'lt-graph-legend-label';
+      haloHint.textContent = tr('graph.legend.haloToken');
+      legend.appendChild(haloHint);
+
       bottomFloat.appendChild(legend);
       drawerEl.appendChild(bottomFloat);
+      syncLegendColors();
 
       tooltipEl = doc.createElement('div');
       tooltipEl.className = 'lt-graph-tooltip';
@@ -1103,6 +1199,8 @@
           const shinePalette = settings?.activeConversations?.shinePalette || 'aurora';
           if (drawerEl.getAttribute('data-lattice-shine') !== shinePalette) {
             drawerEl.setAttribute('data-lattice-shine', shinePalette);
+            syncLegendColors();
+            renderer?.requestDraw?.();
           }
         }
         if (!resizeDrag && settings?.graph?.drawerWidth) {

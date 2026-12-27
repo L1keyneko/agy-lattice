@@ -4,50 +4,117 @@
   const G = root || (typeof globalThis !== 'undefined' ? globalThis : window);
   if (!G) return;
 
-  // 更精致小巧的节点层级基准半径（严格层级权重：L1 > L2 > L3 > L4 > 文件/标签）
+  // 分层梯度清晰的节点层级基准半径（严格层级权重：L1 > L2 > L3 > L4 > 文件/标签）
   const NODE_RADIUS = Object.freeze({
-    space: 7.5,
-    project: 5.8,
-    topic: 4.2,
-    conv: 2.9,
-    freeCluster: 3.6,
-    file: 2.3,
-    tag: 2.6,
+    space: 11.0,
+    project: 8.0,
+    topic: 5.2,
+    conv: 3.2,
+    freeCluster: 4.0,
+    file: 2.4,
+    tag: 2.8,
   });
 
-  // 异构边相对距离系数（拉开簇间距离 + 收紧同父簇内距离，不改变用户默认力度配置）
+  // 异构边相对距离系数（遵循亲近法则：大幅收紧父子层级间距并增强骨架拉力，确保族内紧密、族间留白）
   const EDGE_PHYSICS = Object.freeze({
-    fork: Object.freeze({ distFactor: 0.28, strength: 0.85 }),
-    ref: Object.freeze({ distFactor: 0.32, strength: 0.78 }),
-    topicConv: Object.freeze({ distFactor: 0.34, strength: 0.72 }),
-    tag: Object.freeze({ distFactor: 0.46, strength: 0.34 }),
-    projectConv: Object.freeze({ distFactor: 0.44, strength: 0.52 }),
-    projectTopic: Object.freeze({ distFactor: 0.78, strength: 0.42 }),
-    spaceProject: Object.freeze({ distFactor: 1.25, strength: 0.38 }),
-    file: Object.freeze({ distFactor: 1.45, strength: 0.05 }),
+    fork: Object.freeze({ distFactor: 0.24, strength: 0.88 }),
+    ref: Object.freeze({ distFactor: 0.28, strength: 0.80 }),
+    topicConv: Object.freeze({ distFactor: 0.26, strength: 0.82 }),
+    tag: Object.freeze({ distFactor: 0.40, strength: 0.34 }),
+    projectConv: Object.freeze({ distFactor: 0.34, strength: 0.68 }),
+    projectTopic: Object.freeze({ distFactor: 0.50, strength: 0.66 }),
+    spaceProject: Object.freeze({ distFactor: 0.72, strength: 0.62 }),
+    file: Object.freeze({ distFactor: 1.15, strength: 0.045 }),
   });
 
-  // 对话轮次 -> 5 档能级色（避让报错红，分别适配深/浅主题）
+  // 对话轮次 -> 5 档星等明度阶梯（跟随插件 4 套流光配色方案，感知明度严格单调递增）
+  const ENERGY_THRESHOLDS = Object.freeze([0, 3, 9, 21, 46]);
+  const ENERGY_PALETTES_BY_SHINE = Object.freeze({
+    aurora: Object.freeze({
+      dark: Object.freeze([
+        { color: '#3B4454', halo: 'rgba(59, 68, 84, 0.45)' },
+        { color: '#3A6F94', halo: 'rgba(58, 111, 148, 0.56)' },
+        { color: '#49A8D6', halo: 'rgba(73, 168, 214, 0.64)' },
+        { color: '#82E2FF', halo: 'rgba(130, 226, 255, 0.72)' },
+        { color: '#EBFCFF', halo: 'rgba(215, 248, 255, 0.80)' },
+      ]),
+      light: Object.freeze([
+        { color: '#CBD5E1', halo: 'rgba(148, 163, 184, 0.28)' },
+        { color: '#7DD3FC', halo: 'rgba(56, 189, 248, 0.36)' },
+        { color: '#0EA5E9', halo: 'rgba(14, 165, 233, 0.42)' },
+        { color: '#0369A1', halo: 'rgba(3, 105, 161, 0.46)' },
+        { color: '#0C4A6E', halo: 'rgba(12, 74, 110, 0.50)' },
+      ]),
+    }),
+    starlight: Object.freeze({
+      dark: Object.freeze([
+        { color: '#3D4257', halo: 'rgba(61, 66, 87, 0.45)' },
+        { color: '#4C56A8', halo: 'rgba(76, 86, 168, 0.56)' },
+        { color: '#7082EB', halo: 'rgba(112, 130, 235, 0.64)' },
+        { color: '#A8B4FF', halo: 'rgba(168, 180, 255, 0.72)' },
+        { color: '#EEF0FF', halo: 'rgba(224, 229, 255, 0.80)' },
+      ]),
+      light: Object.freeze([
+        { color: '#CBD5E1', halo: 'rgba(148, 163, 184, 0.28)' },
+        { color: '#A5B4FC', halo: 'rgba(129, 140, 248, 0.36)' },
+        { color: '#6366F1', halo: 'rgba(99, 102, 241, 0.42)' },
+        { color: '#4338CA', halo: 'rgba(67, 56, 202, 0.46)' },
+        { color: '#312E81', halo: 'rgba(49, 46, 129, 0.50)' },
+      ]),
+    }),
+    celadon: Object.freeze({
+      dark: Object.freeze([
+        { color: '#3B4947', halo: 'rgba(59, 73, 71, 0.45)' },
+        { color: '#2F7568', halo: 'rgba(47, 117, 104, 0.56)' },
+        { color: '#4EB89F', halo: 'rgba(78, 184, 159, 0.64)' },
+        { color: '#8CF2CE', halo: 'rgba(140, 242, 206, 0.72)' },
+        { color: '#ECFFF7', halo: 'rgba(218, 255, 242, 0.80)' },
+      ]),
+      light: Object.freeze([
+        { color: '#CBD5E1', halo: 'rgba(148, 163, 184, 0.28)' },
+        { color: '#6EE7B7', halo: 'rgba(52, 211, 153, 0.36)' },
+        { color: '#10B981', halo: 'rgba(16, 185, 129, 0.42)' },
+        { color: '#047857', halo: 'rgba(4, 120, 87, 0.46)' },
+        { color: '#064E3B', halo: 'rgba(6, 78, 59, 0.50)' },
+      ]),
+    }),
+    mist: Object.freeze({
+      dark: Object.freeze([
+        { color: '#3F4552', halo: 'rgba(63, 69, 82, 0.44)' },
+        { color: '#667085', halo: 'rgba(102, 112, 133, 0.54)' },
+        { color: '#98A2B3', halo: 'rgba(152, 162, 179, 0.62)' },
+        { color: '#CFD7E3', halo: 'rgba(207, 215, 227, 0.70)' },
+        { color: '#F8FAFC', halo: 'rgba(241, 245, 249, 0.78)' },
+      ]),
+      light: Object.freeze([
+        { color: '#D5DBE5', halo: 'rgba(148, 163, 184, 0.26)' },
+        { color: '#94A3B8', halo: 'rgba(100, 116, 139, 0.34)' },
+        { color: '#64748B', halo: 'rgba(71, 85, 105, 0.40)' },
+        { color: '#334155', halo: 'rgba(51, 65, 85, 0.44)' },
+        { color: '#0F172A', halo: 'rgba(15, 23, 42, 0.48)' },
+      ]),
+    }),
+  });
+
+  function getEnergyPalette(isDark = true, paletteKey = 'aurora') {
+    const scheme = ENERGY_PALETTES_BY_SHINE[String(paletteKey || 'aurora')] || ENERGY_PALETTES_BY_SHINE.aurora;
+    const raw = isDark ? scheme.dark : scheme.light;
+    return raw.map((item, idx) => ({
+      level: idx,
+      minTurns: ENERGY_THRESHOLDS[idx],
+      color: item.color,
+      halo: item.halo,
+    }));
+  }
+
   const ENERGY_PALETTE = Object.freeze({
-    dark: Object.freeze([
-      { level: 0, minTurns: 0, color: '#7A8EA8', halo: 'rgba(122, 142, 168, 0.52)' },
-      { level: 1, minTurns: 3, color: '#48C6EF', halo: 'rgba(72, 198, 239, 0.60)' },
-      { level: 2, minTurns: 9, color: '#6F86D6', halo: 'rgba(111, 134, 214, 0.62)' },
-      { level: 3, minTurns: 21, color: '#A97DD1', halo: 'rgba(169, 125, 209, 0.66)' },
-      { level: 4, minTurns: 46, color: '#F5B952', halo: 'rgba(245, 185, 82, 0.70)' },
-    ]),
-    light: Object.freeze([
-      { level: 0, minTurns: 0, color: '#64748B', halo: 'rgba(100, 116, 139, 0.38)' },
-      { level: 1, minTurns: 3, color: '#0284C7', halo: 'rgba(2, 132, 199, 0.42)' },
-      { level: 2, minTurns: 9, color: '#4F46E5', halo: 'rgba(79, 70, 229, 0.44)' },
-      { level: 3, minTurns: 21, color: '#9333EA', halo: 'rgba(147, 51, 234, 0.48)' },
-      { level: 4, minTurns: 46, color: '#D97706', halo: 'rgba(217, 119, 6, 0.50)' },
-    ]),
+    dark: Object.freeze(getEnergyPalette(true, 'aurora')),
+    light: Object.freeze(getEnergyPalette(false, 'aurora')),
   });
 
-  function resolveEnergyLevel(turns, isDark = true) {
+  function resolveEnergyLevel(turns, isDark = true, paletteKey = 'aurora') {
     const t = Math.max(0, Number(turns) || 0);
-    const list = isDark ? ENERGY_PALETTE.dark : ENERGY_PALETTE.light;
+    const list = getEnergyPalette(isDark, paletteKey);
     let picked = list[0];
     for (let i = 1; i < list.length; i++) {
       if (t >= list[i].minTurns) picked = list[i];
@@ -55,16 +122,13 @@
     return picked;
   }
 
-  function computeHaloRadius(nodeRadius, tokens, isAggregated = false) {
+  function computeHaloRadius(nodeRadius, tokens, _isAggregated = false) {
     const r = Math.max(2.5, Number(nodeRadius) || 3.6);
     const tok = Math.max(0, Number(tokens) || 0);
     if (tok <= 0) return r * 1.25;
-    const scale = Math.log1p(tok / 10000);
-    if (isAggregated) {
-      const mult = Math.min(2.6, Math.max(1.25, 1.25 + 0.24 * scale));
-      return r * mult;
-    }
-    const mult = Math.min(3.4, Math.max(1.25, 1.25 + 0.36 * scale));
+    // 统一单会话与收起汇总节点的光晕比例尺：按 10k -> 100k -> 1M -> 10M -> 100M 等价递增（2.0x ~ 11.0x，每 10x 增幅 +2.25x）
+    const u = Math.min(1, Math.max(0, (Math.log10(Math.max(10_000, tok)) - 4) / 4));
+    const mult = 2.0 + 9.0 * u;
     return r * mult;
   }
 
@@ -196,7 +260,10 @@
         });
       }
     }
-    return out;
+    // 按关联会话数降序，限制单视图最大跨晶键文件数（默认 80），避免边数爆炸拖慢渲染
+    const maxFiles = Math.max(10, Math.floor(Number(sfCfg.maxFiles) || 80));
+    out.sort((a, b) => b.conversations.length - a.conversations.length || a.basename.localeCompare(b.basename));
+    return out.length > maxFiles ? out.slice(0, maxFiles) : out;
   }
 
   function buildLatticeGraph({
@@ -301,6 +368,9 @@
         haloTokens: Number(node.haloTokens) || 0,
         haloAggregated: Boolean(node.haloAggregated),
         aggregatedConvCount: Number(node.aggregatedConvCount) || 0,
+        childCount: Number(node.childCount) || 0,
+        projectCount: Number(node.projectCount) || 0,
+        topicCount: Number(node.topicCount) || 0,
         collapsible: Boolean(node.collapsible),
         collapsed: Boolean(node.collapsed),
         status: node.status || 'idle',
@@ -485,6 +555,8 @@
           haloTokens: sumConvsTokens(pConvs),
           haloAggregated: true,
           aggregatedConvCount: pConvs.length,
+          childCount: pTopics.length + (freeConvs.length > 0 ? 1 : 0),
+          topicCount: pTopics.length,
         });
         if (parentSpaceNodeId) addEdge(parentSpaceNodeId, pNodeId, 'spaceProject');
 
@@ -509,6 +581,7 @@
               haloTokens: sumConvsTokens(tConvs),
               haloAggregated: true,
               aggregatedConvCount: tConvs.length,
+              childCount: tConvs.length,
             });
             addEdge(pNodeId, tNodeId, 'projectTopic');
             hullMembers.push(tNodeId);
@@ -534,7 +607,13 @@
             hullMembers.push(fcNodeId);
           }
         }
-        hullGroups.push({ id: pNodeId, label: p.name || p.id, memberIds: hullMembers });
+        hullGroups.push({
+          id: pNodeId,
+          label: p.name || p.id,
+          memberIds: hullMembers,
+          colorIndex: hullGroups.length,
+          alwaysVisible: true,
+        });
       };
 
       for (const sp of spaces) {
@@ -559,6 +638,8 @@
           haloTokens: sumConvsTokens(spConvs),
           haloAggregated: true,
           aggregatedConvCount: spConvs.length,
+          childCount: spProjects.length,
+          projectCount: spProjects.length,
         });
         if (!spCollapsed) {
           for (const p of spProjects) {
@@ -592,7 +673,10 @@
             haloTokens: sumConvsTokens(pConvs),
             haloAggregated: true,
             aggregatedConvCount: pConvs.length,
+            childCount: pConvs.length,
+            topicCount: (topicsByProject[p.id] || []).filter((t) => !t.hidden).length,
           });
+          const hullMembers = [pNodeId];
           if (!pCollapsed) {
             for (const c of pConvs) {
               const cNodeId = addConvNode(c, {
@@ -603,7 +687,11 @@
                 parentId: pNodeId,
               });
               addEdge(pNodeId, cNodeId, 'projectConv');
+              hullMembers.push(cNodeId);
             }
+          }
+          if (hullMembers.length >= 2) {
+            hullGroups.push({ id: pNodeId, label: p.name || p.id, memberIds: hullMembers, colorIndex: hullGroups.length });
           }
         }
       } else {
@@ -648,8 +736,11 @@
           haloTokens: sumConvsTokens(pConvs),
           haloAggregated: true,
           aggregatedConvCount: pConvs.length,
+          childCount: pTopics.length + pConvs.filter((c) => !pTopics.some((t) => t.id === projConvToTopic[c.cascadeId])).length,
+          topicCount: pTopics.length,
         });
 
+        const hullMembers = [pNodeId];
         if (!pCollapsed) {
           const validTopicIds = new Set(pTopics.map((t) => t.id));
           for (const t of pTopics) {
@@ -673,8 +764,10 @@
               haloTokens: sumConvsTokens(tConvs),
               haloAggregated: true,
               aggregatedConvCount: tConvs.length,
+              childCount: tConvs.length,
             });
             addEdge(pNodeId, tNodeId, 'projectTopic');
+            hullMembers.push(tNodeId);
             if (!tCollapsed) {
               for (const c of tConvs) {
                 const cNodeId = addConvNode(c, {
@@ -685,6 +778,7 @@
                   parentId: tNodeId,
                 });
                 addEdge(tNodeId, cNodeId, 'topicConv');
+                hullMembers.push(cNodeId);
               }
             }
           }
@@ -699,8 +793,12 @@
                 parentId: pNodeId,
               });
               addEdge(pNodeId, cNodeId, 'projectConv');
+              hullMembers.push(cNodeId);
             }
           }
+        }
+        if (hullMembers.length >= 2) {
+          hullGroups.push({ id: pNodeId, label: p.name || p.id, memberIds: hullMembers, colorIndex: hullGroups.length });
         }
       }
       attachCrossConvEdges({ includeFiles: true, includeRefs: true });
@@ -734,7 +832,9 @@
           haloTokens: sumConvsTokens(tConvs),
           haloAggregated: true,
           aggregatedConvCount: tConvs.length,
+          childCount: tConvs.length,
         });
+        const hullMembers = [tNodeId];
         if (!tCollapsed) {
           for (const c of tConvs) {
             const cNodeId = addConvNode(c, {
@@ -745,7 +845,11 @@
               parentId: tNodeId,
             });
             addEdge(tNodeId, cNodeId, 'topicConv');
+            hullMembers.push(cNodeId);
           }
+        }
+        if (hullMembers.length >= 2) {
+          hullGroups.push({ id: tNodeId, label: t.name || t.id, memberIds: hullMembers, colorIndex: hullGroups.length });
         }
       }
       for (const c of coreConvs) {
@@ -761,6 +865,15 @@
         }
       }
       attachCrossConvEdges({ includeFiles: true, includeRefs: true });
+    }
+
+    // 标记全图 Top 5 热点高消耗/高轮次会话，便于画布按需呈现极简指标微标
+    const convCandidates = nodes
+      .filter((n) => n.kind === 'conv' && ((n.haloTokens || 0) >= 80_000 || (n.turns || 0) >= 12))
+      .sort((a, b) => (b.haloTokens || 0) + (b.turns || 0) * 15000 - ((a.haloTokens || 0) + (a.turns || 0) * 15000));
+    const hotSet = new Set(convCandidates.slice(0, 5).map((n) => n.id));
+    for (const n of nodes) {
+      n.isHotNode = hotSet.has(n.id);
     }
 
     // 筛选 1：搜索框（仅保留标题命中搜索词的节点）
@@ -918,6 +1031,7 @@
   function createForceSimulation({
     nodes = [],
     edges = [],
+    hullGroups = [],
     prevPositions = null,
     isViewSwitch = false,
     forces = {},
@@ -943,6 +1057,115 @@
       return (seed - 1) / 2147483646;
     };
 
+    // 为新节点计算径向扇区树预设坐标（Structured Radial Tree Init），file/tag 不混入主骨架而是置入关联会话质心
+    const presetCoords = new Map();
+    const rawById = new Map(nodes.map((n) => [n.id, n]));
+    const childrenMap = new Map();
+    const rootNodes = [];
+    const auxiliaryNodes = [];
+    for (const n of nodes) {
+      if (n.kind === 'file' || n.kind === 'tag') {
+        auxiliaryNodes.push(n);
+        continue;
+      }
+      const pid = n.parentId && rawById.has(n.parentId) ? n.parentId : '';
+      if (pid) {
+        if (!childrenMap.has(pid)) childrenMap.set(pid, []);
+        childrenMap.get(pid).push(n);
+      } else {
+        rootNodes.push(n);
+      }
+    }
+    const subtreeSizeCache = new Map();
+    const getSubtreeWeight = (id) => {
+      if (subtreeSizeCache.has(id)) return subtreeSizeCache.get(id);
+      const kids = childrenMap.get(id) || [];
+      let w = 1;
+      for (const k of kids) w += getSubtreeWeight(k.id);
+      subtreeSizeCache.set(id, w);
+      return w;
+    };
+
+    const assignRadial = (list, cx, cy, baseRadius, startAng, endAng, depth) => {
+      if (!list || list.length === 0) return;
+      const totalW = list.reduce((acc, n) => acc + getSubtreeWeight(n.id), 0) || 1;
+      let cursor = startAng;
+      for (const n of list) {
+        const w = getSubtreeWeight(n.id);
+        const span = ((endAng - startAng) * w) / totalW;
+        const midAng = cursor + span * 0.5;
+        const jitterR = (rand() - 0.5) * 8;
+        const dist = list.length === 1 && depth === 0 ? 0 : baseRadius + jitterR;
+        const nx = cx + Math.cos(midAng) * dist;
+        const ny = cy + Math.sin(midAng) * dist;
+        presetCoords.set(n.id, { x: nx, y: ny });
+        const kids = childrenMap.get(n.id) || [];
+        if (kids.length > 0) {
+          const hasBranchKids = kids.some((k) => (childrenMap.get(k.id) || []).length > 0);
+          if (!hasBranchKids) {
+            // 叶子子节点默认围绕父节点做 360° 均匀圆形/黄金角圆盘分布，让父节点稳居中央（不锁死，拖拽可自由变形）
+            const ringBase = Math.max(30, Math.min(62, 28 + Math.sqrt(kids.length) * 9));
+            const phase = rand() * Math.PI * 2;
+            const useMultiRing = kids.length > 10;
+            for (let ki = 0; ki < kids.length; ki++) {
+              const child = kids[ki];
+              const ang = useMultiRing
+                ? phase + ki * 2.399963229728653
+                : phase + (Math.PI * 2 * ki) / kids.length;
+              const rr = useMultiRing
+                ? ringBase * (0.58 + 0.58 * Math.sqrt((ki + 0.5) / kids.length))
+                : ringBase + (rand() - 0.5) * 5;
+              presetCoords.set(child.id, {
+                x: nx + Math.cos(ang) * rr,
+                y: ny + Math.sin(ang) * rr,
+              });
+            }
+          } else {
+            // 多层非叶子子节点按紧凑协调的宽扇区展开，避免离父节点太远贴到其他家族
+            const childStep = Math.max(56, Math.min(126, 68 + Math.sqrt(kids.length) * 16));
+            const childSpan = depth === 0 && list.length === 1
+              ? Math.PI * 2
+              : Math.min(Math.PI * 1.65, Math.max(span * 1.25, 0.85));
+            assignRadial(kids, nx, ny, childStep, midAng - childSpan * 0.5, midAng + childSpan * 0.5, depth + 1);
+          }
+        }
+        cursor += span;
+      }
+    };
+
+    const rootRadius = rootNodes.length <= 1 ? 0 : Math.min(320, 96 + Math.sqrt(rootNodes.length) * 56);
+    assignRadial(rootNodes, 0, 0, rootRadius, 0, Math.PI * 2, 0);
+
+    // 将 file / tag 辅助节点初始坐标直接置于其关联会话的质心附近，减少剧烈跨图弹飞
+    if (auxiliaryNodes.length > 0) {
+      const auxAdj = new Map();
+      for (const e of edges) {
+        if (!auxAdj.has(e.source)) auxAdj.set(e.source, []);
+        if (!auxAdj.has(e.target)) auxAdj.set(e.target, []);
+        auxAdj.get(e.source).push(e.target);
+        auxAdj.get(e.target).push(e.source);
+      }
+      for (const n of auxiliaryNodes) {
+        const nbs = auxAdj.get(n.id) || [];
+        let sx = 0;
+        let sy = 0;
+        let cnt = 0;
+        for (const nbId of nbs) {
+          const p = (prevPositions && prevPositions.get(nbId)) || presetCoords.get(nbId);
+          if (p && Number.isFinite(p.x) && Number.isFinite(p.y)) {
+            sx += p.x;
+            sy += p.y;
+            cnt += 1;
+          }
+        }
+        if (cnt > 0) {
+          const ang = rand() * Math.PI * 2;
+          const dist = 10 + rand() * 18;
+          presetCoords.set(n.id, { x: sx / cnt + Math.cos(ang) * dist, y: sy / cnt + Math.sin(ang) * dist });
+        }
+      }
+    }
+
     for (let i = 0; i < nodes.length; i++) {
       const n = nodes[i];
       const prev = prevPositions ? prevPositions.get(n.id) : null;
@@ -959,12 +1182,16 @@
         const parentPrev = n.parentId && prevPositions ? prevPositions.get(n.parentId) : null;
         if (parentPrev && Number.isFinite(parentPrev.x) && Number.isFinite(parentPrev.y)) {
           const ang = rand() * Math.PI * 2;
-          const dist = 18 + rand() * 28;
+          const dist = 24 + rand() * 34;
           x = parentPrev.x + Math.cos(ang) * dist;
           y = parentPrev.y + Math.sin(ang) * dist;
+        } else if (presetCoords.has(n.id)) {
+          const pc = presetCoords.get(n.id);
+          x = pc.x;
+          y = pc.y;
         } else {
           const ang = i * 2.399963229728653;
-          const r = 12 + Math.sqrt(i + 1) * 16;
+          const r = 16 + Math.sqrt(i + 1) * 18;
           x = Math.cos(ang) * r + (rand() - 0.5) * 6;
           y = Math.sin(ang) * r + (rand() - 0.5) * 6;
         }
@@ -1000,6 +1227,172 @@
       }
     }
 
+    // 预构建两级领地簇（用于领地互斥 + 异族子节点防穿插）：
+    // 1) 直属父簇（防止不同 Topic / Project 的子节点互相穿插）
+    // 2) 大领地簇（hullGroups，防止不同 L2 Project 大领地整体重叠）
+    const parentGroupsMap = new Map();
+    for (const sn of simNodes) {
+      if (sn.kind === 'file' || sn.kind === 'tag') continue;
+      if (sn.parentId && byId.has(sn.parentId)) {
+        if (!parentGroupsMap.has(sn.parentId)) {
+          const pNode = byId.get(sn.parentId);
+          parentGroupsMap.set(sn.parentId, new Set(pNode ? [pNode] : []));
+        }
+        parentGroupsMap.get(sn.parentId).add(sn);
+      }
+    }
+    const directClusters = [];
+    for (const [ownerId, memberSet] of parentGroupsMap.entries()) {
+      if (memberSet.size >= 2) {
+        directClusters.push({
+          id: ownerId,
+          owner: byId.get(ownerId) || null,
+          members: [...memberSet],
+          memberIds: new Set([...memberSet].map((m) => m.id)),
+        });
+      }
+    }
+
+    const macroClusters = [];
+    if (Array.isArray(hullGroups) && hullGroups.length >= 2) {
+      for (const g of hullGroups) {
+        const members = [];
+        const memberIds = new Set();
+        for (const mid of g.memberIds || []) {
+          const sn = byId.get(mid);
+          if (sn) {
+            members.push(sn);
+            memberIds.add(sn.id);
+          }
+        }
+        if (members.length >= 2) {
+          macroClusters.push({
+            id: g.id,
+            owner: byId.get(g.id) || null,
+            members,
+            memberIds,
+          });
+        }
+      }
+    }
+
+    function applyTerritoryRepulsion(clusters, alphaVal, { gap = 28, pushStrength = 0.24, intrudeStrength = 0.34, cohesion = 0.04 } = {}) {
+      if (clusters.length < 2) return;
+      const stats = [];
+      for (let i = 0; i < clusters.length; i++) {
+        const cl = clusters[i];
+        let cx = 0;
+        let cy = 0;
+        let activeCnt = 0;
+        for (let j = 0; j < cl.members.length; j++) {
+          const m = cl.members[j];
+          if (m.born === false) continue;
+          cx += m.x;
+          cy += m.y;
+          activeCnt += 1;
+        }
+        if (activeCnt === 0) continue;
+        cx /= activeCnt;
+        cy /= activeCnt;
+        let maxR = 18 * curNodeScale;
+        for (let j = 0; j < cl.members.length; j++) {
+          const m = cl.members[j];
+          if (m.born === false) continue;
+          const d = Math.hypot(m.x - cx, m.y - cy) + m.radius * curNodeScale + 8;
+          if (d > maxR) maxR = d;
+        }
+        stats.push({ cl, cx, cy, r: maxR, activeCnt });
+      }
+
+      const cLen = stats.length;
+      if (cLen < 2) return;
+
+      // A. 领地之间整体软体互斥（防不同领地重叠）
+      for (let i = 0; i < cLen; i++) {
+        const a = stats[i];
+        for (let j = i + 1; j < cLen; j++) {
+          const b = stats[j];
+          // 跳过存在包含/父子关系的嵌套簇（例如 L2 与其下 L3）
+          if (a.cl.memberIds.has(b.cl.id) || b.cl.memberIds.has(a.cl.id)) continue;
+          let dx = b.cx - a.cx;
+          let dy = b.cy - a.cy;
+          let dist = Math.hypot(dx, dy);
+          const minDist = a.r + b.r + gap;
+          if (dist < minDist) {
+            if (dist < 0.01) {
+              dx = 1;
+              dy = 0.2;
+              dist = 1.02;
+            }
+            const overlap = Math.min(48, minDist - dist);
+            const force = overlap * pushStrength * alphaVal;
+            const nx = dx / dist;
+            const ny = dy / dist;
+            const pushAx = -nx * force;
+            const pushAy = -ny * force;
+            const pushBx = nx * force;
+            const pushBy = ny * force;
+            for (let k = 0; k < a.cl.members.length; k++) {
+              const m = a.cl.members[k];
+              if (m.born !== false && m.fx === null) {
+                m.vx += pushAx;
+                m.vy += pushAy;
+              }
+            }
+            for (let k = 0; k < b.cl.members.length; k++) {
+              const m = b.cl.members[k];
+              if (m.born !== false && m.fx === null) {
+                m.vx += pushBx;
+                m.vy += pushBy;
+              }
+            }
+          }
+        }
+      }
+
+      // B. 异族节点防穿插结界 + 本簇轻度归队凝聚力
+      for (let i = 0; i < cLen; i++) {
+        const host = stats[i];
+        const safeR = host.r + gap * 0.55;
+        const safeR2 = safeR * safeR;
+        for (let j = 0; j < cLen; j++) {
+          if (i === j) continue;
+          const other = stats[j];
+          if (host.cl.memberIds.has(other.cl.id) || other.cl.memberIds.has(host.cl.id)) continue;
+          // 快速包围盒剪枝：两簇中心距离远大于外接半径和时跳过逐节点检测
+          const centerDist = Math.hypot(other.cx - host.cx, other.cy - host.cy);
+          if (centerDist > safeR + other.r + 12) continue;
+
+          for (let k = 0; k < other.cl.members.length; k++) {
+            const m = other.cl.members[k];
+            if (m.born === false || m.fx !== null || host.cl.memberIds.has(m.id)) continue;
+            const dx = m.x - host.cx;
+            const dy = m.y - host.cy;
+            const d2 = dx * dx + dy * dy;
+            if (d2 < safeR2) {
+              const d = Math.sqrt(d2) || 0.01;
+              const pen = Math.min(40, safeR - d);
+              const f = pen * intrudeStrength * alphaVal;
+              m.vx += (dx / d) * f;
+              m.vy += (dy / d) * f;
+            }
+          }
+        }
+
+        // 本簇子节点向所属父节点/质心轻度凝聚，防止边缘子节点漂离领地
+        if (cohesion > 0) {
+          const anchorX = host.cl.owner && host.cl.owner.born !== false ? host.cl.owner.x : host.cx;
+          const anchorY = host.cl.owner && host.cl.owner.born !== false ? host.cl.owner.y : host.cy;
+          for (let k = 0; k < host.cl.members.length; k++) {
+            const m = host.cl.members[k];
+            if (m.born === false || m.fx !== null || m === host.cl.owner) continue;
+            m.vx += (anchorX - m.x) * cohesion * alphaVal;
+            m.vy += (anchorY - m.y) * cohesion * alphaVal;
+          }
+        }
+      }
+    }
+
     let alpha = isViewSwitch && reusedCount > 0 ? 0.28 : 1.0;
     let alphaTarget = 0;
     const alphaMin = 0.002;
@@ -1030,10 +1423,10 @@
         const activeCount = activeNodes.length;
         if (activeCount === 0) return false;
 
-        // 实时映射用户力度参数（不改默认配置值，靠更大排斥力 + 簇内短紧/簇间长松拉宽节点间距）
-        const chargeStrength = -forceCfg.repelForce * 68;
-        const centerStrength = forceCfg.centerForce * 0.036;
-        const baseLinkDist = Math.max(16, forceCfg.linkDistance * 0.46);
+        // 实时映射用户力度参数（收紧父子层级间距，让族内紧密、族间边界清晰）
+        const chargeStrength = -forceCfg.repelForce * 56;
+        const centerStrength = forceCfg.centerForce * 0.068;
+        const baseLinkDist = Math.max(16, forceCfg.linkDistance * 0.34);
         const linkForceMult = forceCfg.linkForce;
 
         // 1. Barnes-Hut 电荷排斥力（仅作用于已出生节点）
@@ -1099,6 +1492,28 @@
           }
         }
 
+        // 3.5 轻量簇领地互斥 + 异族子节点防穿插势场（随向心力动态让步，绝不压制用户向心力设置）
+        const territoryScale =
+          Math.max(0.25, Math.min(1.6, forceCfg.repelForce / 10)) *
+          Math.max(0.22, 1.15 - forceCfg.centerForce * 0.78);
+        if (directClusters.length >= 2) {
+          applyTerritoryRepulsion(directClusters, alpha, {
+            gap: 14 * curNodeScale,
+            pushStrength: 0.065 * territoryScale,
+            intrudeStrength: 0.20 * territoryScale,
+            cohesion: 0.036,
+          });
+        }
+        // 仅当大领地与直属父簇不完全重合时施加轻度大领地互斥，拉大不同家族间距
+        if (macroClusters.length >= 2 && macroClusters.length !== directClusters.length) {
+          applyTerritoryRepulsion(macroClusters, alpha, {
+            gap: 24 * curNodeScale,
+            pushStrength: 0.06 * territoryScale,
+            intrudeStrength: 0.14 * territoryScale,
+            cohesion: 0.018,
+          });
+        }
+
         // 4. 圆形碰撞推开（加宽安全缓冲，既让同父子节点聚集又不互相挤压遮挡标题）
         const cellSize = Math.max(48, Math.round(58 * curNodeScale));
         const grid = new Map();
@@ -1125,8 +1540,9 @@
               for (let j = 0; j < bucket.length; j++) {
                 const b = bucket[j];
                 if (b === a || b.id < a.id) continue;
+                const isAuxPair = a.kind === 'file' || a.kind === 'tag' || b.kind === 'file' || b.kind === 'tag';
                 const sameParent = Boolean(a.parentId && a.parentId === b.parentId);
-                const pad = sameParent ? 22 : 30;
+                const pad = isAuxPair ? 10 : sameParent ? 22 : 30;
                 const minDist = (a.radius + b.radius) * curNodeScale + pad;
                 const dx = b.x - a.x;
                 const dy = b.y - a.y;
@@ -1247,6 +1663,8 @@
     NODE_RADIUS,
     EDGE_PHYSICS,
     ENERGY_PALETTE,
+    ENERGY_PALETTES_BY_SHINE,
+    getEnergyPalette,
     resolveEnergyLevel,
     computeHaloRadius,
     computeRoundedHull,

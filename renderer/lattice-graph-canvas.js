@@ -15,6 +15,22 @@
     mist: ['#f5f7fa', '#dce3ee', '#c3cfe2', '#bcc2d9', '#cab8cd', '#d9a7b0', '#e08a7e'],
   };
 
+  function hexToRgba(hex, alpha) {
+    const raw = String(hex || '#48c6ef').replace('#', '').trim();
+    if (raw.length !== 6) return `rgba(72, 198, 239, ${alpha})`;
+    const r = parseInt(raw.slice(0, 2), 16) || 0;
+    const g = parseInt(raw.slice(2, 4), 16) || 0;
+    const b = parseInt(raw.slice(4, 6), 16) || 0;
+    return `rgba(${r}, ${g}, ${b}, ${alpha})`;
+  }
+
+  function formatCompactMetricTokens(num) {
+    const n = Math.max(0, Number(num) || 0);
+    if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(1)}M`;
+    if (n >= 1_000) return `${Math.round(n / 1_000)}k`;
+    return String(Math.round(n));
+  }
+
   function hashPhaseOffset(str) {
     let h = 2166136261;
     const s = String(str || '');
@@ -63,6 +79,8 @@
     // 外观与力度实时配置
     let appearance = {
       showArrows: false,
+      showHulls: false,
+      showHotMetrics: false,
       textOpacity: 1.0,
       nodeScale: 1.0,
       edgeWidthScale: 1.0,
@@ -73,6 +91,7 @@
       linkForce: 1.0,
       linkDistance: 500,
     };
+    let activeEnergyFilter = null; // null | 0..4
 
     // 按会话创建时间播放的生长动画状态
     let growthAnim = null; // { sortedIds, startAt, duration, onEnd }
@@ -89,8 +108,8 @@
       }
     }
 
-    function getHaloSprite(color, isAggregated) {
-      const key = `${color}|${isAggregated ? '1' : '0'}`;
+    function getHaloSprite(color) {
+      const key = String(color || '');
       let sprite = haloSpriteCache.get(key);
       if (sprite) return sprite;
       const size = 128;
@@ -100,22 +119,13 @@
       off.height = size;
       const octx = off.getContext('2d');
       if (octx) {
-        const grad = octx.createRadialGradient(half, half, 4, half, half, half);
+        const grad = octx.createRadialGradient(half, half, 2, half, half, half);
         grad.addColorStop(0, color);
-        grad.addColorStop(0.45, color.replace(/[\d.]+\)\s*$/, (m) => `${(parseFloat(m) * 0.42).toFixed(2)})`));
+        grad.addColorStop(0.28, color.replace(/[\d.]+\)\s*$/, (m) => `${(parseFloat(m) * 0.56).toFixed(2)})`));
+        grad.addColorStop(0.62, color.replace(/[\d.]+\)\s*$/, (m) => `${(parseFloat(m) * 0.18).toFixed(2)})`));
         grad.addColorStop(1, 'rgba(0,0,0,0)');
         octx.fillStyle = grad;
         octx.fillRect(0, 0, size, size);
-        if (isAggregated) {
-          octx.save();
-          octx.beginPath();
-          octx.setLineDash([4, 4]);
-          octx.strokeStyle = color;
-          octx.lineWidth = 1.5;
-          octx.arc(half, half, half * 0.72, 0, Math.PI * 2);
-          octx.stroke();
-          octx.restore();
-        }
       }
       haloSpriteCache.set(key, off);
       return off;
@@ -203,6 +213,8 @@
       if (nextAppearance && typeof nextAppearance === 'object') {
         appearance = {
           showArrows: Boolean(nextAppearance.showArrows),
+          showHulls: Boolean(nextAppearance.showHulls),
+          showHotMetrics: Boolean(nextAppearance.showHotMetrics),
           textOpacity: Math.min(1, Math.max(0, Number(nextAppearance.textOpacity) || 0)),
           nodeScale: Math.min(5, Math.max(0.1, Number(nextAppearance.nodeScale) || 1.0)),
           edgeWidthScale: Math.min(5, Math.max(0.1, Number(nextAppearance.edgeWidthScale) || 1.0)),
@@ -228,6 +240,14 @@
       const next = String(nodeId || '');
       if (pinnedFocusNodeId !== next) {
         pinnedFocusNodeId = next;
+        requestDraw();
+      }
+    }
+
+    function setEnergyFilter(level) {
+      const next = typeof level === 'number' && level >= 0 && level <= 4 ? level : null;
+      if (activeEnergyFilter !== next) {
+        activeEnergyFilter = next;
         requestDraw();
       }
     }
@@ -322,6 +342,7 @@
       sim = graphEngine.createForceSimulation({
         nodes: nextGraph.nodes,
         edges: nextGraph.edges,
+        hullGroups: nextGraph.hullGroups || [],
         prevPositions,
         isViewSwitch,
         forces,
@@ -341,19 +362,46 @@
       requestDraw();
     }
 
-    function drawHullGroup(hull, isDark, dimmed) {
-      if (!hull || hull.kind === 'empty') return;
+    function getActivePaletteColors() {
+      const key = String(getShinePalette?.() || 'aurora');
+      return SHINE_PALETTES[key] || SHINE_PALETTES.aurora;
+    }
+
+    function drawDotGrid(isDark) {
+      if (!width || !height) return;
+      let stepWorld = 48;
+      while (stepWorld * cam.scale < 22) stepWorld *= 2;
+      while (stepWorld * cam.scale > 76) stepWorld *= 0.5;
+      const stepPx = stepWorld * cam.scale;
+      const offsetX = ((cam.tx % stepPx) + stepPx) % stepPx;
+      const offsetY = ((cam.ty % stepPx) + stepPx) % stepPx;
+
       ctx.save();
-      ctx.globalAlpha = dimmed ? 0.08 : 1;
-      ctx.fillStyle = isDark ? 'rgba(90, 168, 227, 0.07)' : 'rgba(59, 130, 246, 0.055)';
-      ctx.strokeStyle = isDark ? 'rgba(111, 134, 214, 0.25)' : 'rgba(79, 70, 229, 0.20)';
-      ctx.lineWidth = (1.1 * appearance.edgeWidthScale) / Math.max(0.5, cam.scale);
+      ctx.fillStyle = isDark ? 'rgba(148, 163, 184, 0.085)' : 'rgba(71, 85, 105, 0.10)';
+      const dotR = 0.9;
+      for (let x = offsetX; x < width; x += stepPx) {
+        for (let y = offsetY; y < height; y += stepPx) {
+          ctx.fillRect(x - dotR * 0.5, y - dotR * 0.5, dotR * 1.4, dotR * 1.4);
+        }
+      }
+      ctx.restore();
+    }
+
+    function drawHullGroup(hull, isDark, dimmed, colorIndex = 0, focusedCluster = false) {
+      if (!hull || hull.kind === 'empty') return;
+      const palette = getActivePaletteColors();
+      const accentHex = palette[colorIndex % palette.length] || palette[0];
+      ctx.save();
+      ctx.globalAlpha = dimmed ? 0.04 : 1;
+      // 取消边缘描边，改用柔和羽化雾面填充，让领地边缘自然淡出
+      ctx.fillStyle = hexToRgba(accentHex, focusedCluster ? (isDark ? 0.08 : 0.07) : isDark ? 0.042 : 0.036);
+      ctx.shadowColor = hexToRgba(accentHex, focusedCluster ? (isDark ? 0.24 : 0.18) : isDark ? 0.14 : 0.10);
+      ctx.shadowBlur = focusedCluster ? 22 : 16;
 
       if (hull.kind === 'circle') {
         ctx.beginPath();
         ctx.arc(hull.cx, hull.cy, hull.r, 0, Math.PI * 2);
         ctx.fill();
-        ctx.stroke();
       } else if (hull.kind === 'capsule') {
         const dx = hull.p2.x - hull.p1.x;
         const dy = hull.p2.y - hull.p1.y;
@@ -363,7 +411,6 @@
         ctx.arc(hull.p2.x, hull.p2.y, hull.r, ang - Math.PI * 0.5, ang + Math.PI * 0.5);
         ctx.closePath();
         ctx.fill();
-        ctx.stroke();
       } else if (hull.kind === 'polygon' && hull.points.length >= 3) {
         const pts = hull.points;
         ctx.beginPath();
@@ -380,13 +427,16 @@
         }
         ctx.closePath();
         ctx.fill();
-        ctx.stroke();
       }
       ctx.restore();
     }
 
     function drawNodeShape(n, isDark, energy) {
       const r = n.radius * appearance.nodeScale;
+      const palette = getActivePaletteColors();
+      const l1Stroke = palette[0] || '#48c6ef';
+      const l2Stroke = palette[3] || '#8882d8';
+      const l3Stroke = palette[1] || '#5aa8e3';
       ctx.beginPath();
       if (n.kind === 'space') {
         for (let i = 0; i < 6; i++) {
@@ -397,19 +447,19 @@
           else ctx.lineTo(px, py);
         }
         ctx.closePath();
-        ctx.fillStyle = isDark ? '#1E293B' : '#EEF2FF';
+        ctx.fillStyle = isDark ? '#182032' : '#EEF2FF';
         ctx.fill();
-        ctx.lineWidth = 1.6;
-        ctx.strokeStyle = isDark ? '#60A5FA' : '#3B82F6';
+        ctx.lineWidth = 1.7;
+        ctx.strokeStyle = l1Stroke;
         ctx.stroke();
         ctx.beginPath();
-        ctx.arc(n.x, n.y, r + 2.4, 0, Math.PI * 2);
-        ctx.lineWidth = 0.85;
-        ctx.strokeStyle = isDark ? 'rgba(96, 165, 250, 0.34)' : 'rgba(59, 130, 246, 0.28)';
+        ctx.arc(n.x, n.y, r + 2.6, 0, Math.PI * 2);
+        ctx.lineWidth = 0.9;
+        ctx.strokeStyle = hexToRgba(l1Stroke, isDark ? 0.36 : 0.28);
         ctx.stroke();
       } else if (n.kind === 'project') {
-        const s = r * 1.6;
-        const rr = Math.min(4, r * 0.45);
+        const s = r * 1.56;
+        const rr = Math.min(4.5, r * 0.48);
         const x0 = n.x - s * 0.5;
         const y0 = n.y - s * 0.5;
         ctx.moveTo(x0 + rr, y0);
@@ -418,17 +468,17 @@
         ctx.arcTo(x0, y0 + s, x0, y0, rr);
         ctx.arcTo(x0, y0, x0 + s, y0, rr);
         ctx.closePath();
-        ctx.fillStyle = isDark ? '#1F2436' : '#F8FAFC';
+        ctx.fillStyle = isDark ? '#1C2234' : '#F8FAFC';
         ctx.fill();
-        ctx.lineWidth = 1.4;
-        ctx.strokeStyle = isDark ? '#8882D8' : '#6366F1';
+        ctx.lineWidth = 1.5;
+        ctx.strokeStyle = l2Stroke;
         ctx.stroke();
       } else if (n.kind === 'topic') {
         ctx.arc(n.x, n.y, r, 0, Math.PI * 2);
-        ctx.fillStyle = isDark ? '#151926' : '#FFFFFF';
+        ctx.fillStyle = isDark ? '#141926' : '#FFFFFF';
         ctx.fill();
         ctx.lineWidth = 1.5;
-        ctx.strokeStyle = isDark ? '#5AA8E3' : '#0EA5E9';
+        ctx.strokeStyle = l3Stroke;
         ctx.stroke();
       } else if (n.kind === 'freeCluster') {
         ctx.save();
@@ -456,6 +506,13 @@
         ctx.arc(n.x, n.y, r, 0, Math.PI * 2);
         ctx.fillStyle = energy.color;
         ctx.fill();
+        // 高轮次深度会话（E3 跃迁 / E4 炽核）点亮柔和白核，小尺度也能一眼定位
+        if (energy.level >= 3) {
+          ctx.beginPath();
+          ctx.arc(n.x, n.y, Math.max(1.15, r * 0.36), 0, Math.PI * 2);
+          ctx.fillStyle = isDark ? 'rgba(255, 255, 255, 0.88)' : 'rgba(255, 255, 255, 0.92)';
+          ctx.fill();
+        }
       }
 
       if (n.collapsible && n.collapsed) {
@@ -542,13 +599,17 @@
               }
             }
           }
+          if (!growthAnim.parentSeq) growthAnim.parentSeq = new Map();
+          const pKey = anchor ? anchor.id : '__root__';
+          const localSeq = (growthAnim.parentSeq.get(pKey) || 0) + 1;
+          growthAnim.parentSeq.set(pKey, localSeq);
           growthAnim.spawnSeq += 1;
-          const ang = growthAnim.spawnSeq * 2.399963229728653;
-          const dist = anchor ? 14 + (growthAnim.spawnSeq % 5) * 4 : 8 + (growthAnim.spawnSeq % 7) * 5;
+          const ang = localSeq * 2.399963229728653;
+          const dist = anchor ? 20 + (localSeq % 5) * 6 : 16 + (localSeq % 7) * 8;
           node.x = (anchor ? anchor.x : 0) + Math.cos(ang) * dist;
           node.y = (anchor ? anchor.y : 0) + Math.sin(ang) * dist;
-          node.vx = Math.cos(ang) * 1.6;
-          node.vy = Math.sin(ang) * 1.6;
+          node.vx = Math.cos(ang) * 1.5;
+          node.vy = Math.sin(ang) * 1.5;
           node.born = true;
           node.growthAlpha = 0.08;
         };
@@ -632,6 +693,9 @@
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       ctx.clearRect(0, 0, width, height);
 
+      // 0. 晶格微点阵背景（随画布平移缩放，增强空间秩序感）
+      drawDotGrid(isDark);
+
       if (!sim || sim.nodes.length === 0) {
         ctx.restore();
         return;
@@ -645,18 +709,28 @@
       const neighbors = activeFocusId ? graphData?.adjacency?.get(activeFocusId) || null : null;
       const hasFocus = Boolean(activeFocusId);
       const hasFacet = Boolean(graphData?.hasFacetFilter);
+      const hasEnergyFilter = activeEnergyFilter !== null;
       const isNodeHighlighted = (n) => {
         if (hasFocus) return n.id === activeFocusId || Boolean(neighbors && neighbors.has(n.id));
+        if (hasEnergyFilter) {
+          if (n.kind !== 'conv') return false;
+          return graphEngine.resolveEnergyLevel(n.turns, isDark).level === activeEnergyFilter;
+        }
         if (hasFacet) return Boolean(n.facetMatched);
         return true;
       };
 
       const ns = appearance.nodeScale;
       const ews = appearance.edgeWidthScale;
+      const paletteKey = String(getShinePalette?.() || 'aurora');
+      const palette = getActivePaletteColors();
 
-      // 1. 全景晶阵 L2 圆角凸包轮廓
+      // 1. 晶簇范围轮廓：开关打开时绘制全部簇领地，关闭时仅绘制当前高亮节点相关的簇领地
       if (graphData && Array.isArray(graphData.hullGroups) && graphData.hullGroups.length > 0) {
-        for (const g of graphData.hullGroups) {
+        for (let hi = 0; hi < graphData.hullGroups.length; hi++) {
+          const g = graphData.hullGroups[hi];
+          const isFocusedGroup = hasFocus && g.memberIds.includes(activeFocusId);
+          if (!appearance.showHulls && !isFocusedGroup) continue;
           const pts = [];
           let anyHighlighted = false;
           for (const mid of g.memberIds) {
@@ -666,12 +740,59 @@
               if (isNodeHighlighted(sn)) anyHighlighted = true;
             }
           }
-          const hull = graphEngine.computeRoundedHull(pts, 20 * ns);
-          drawHullGroup(hull, isDark, (hasFocus || hasFacet) && !anyHighlighted);
+          const hull = graphEngine.computeRoundedHull(pts, 15 * ns);
+          drawHullGroup(hull, isDark, (hasFocus || hasFacet || hasEnergyFilter) && !anyHighlighted, g.colorIndex ?? hi, isFocusedGroup);
         }
       }
 
-      // 2. 绘制异构连线
+      // 2. 合批分级绘制异构连线（按类型+高亮态分桶，大幅减少 Canvas save/setLineDash/stroke 次数，彻底消除多跨晶键卡顿）
+      const edgeScaleDiv = Math.max(0.55, Math.sqrt(cam.scale));
+      const useLightFileLines = sim.edges.length > 140;
+      const edgeStyles = {
+        fork: {
+          stroke: isDark ? 'rgba(245, 185, 82, 0.72)' : 'rgba(217, 119, 6, 0.65)',
+          width: 1.4,
+          dash: null,
+        },
+        ref: {
+          stroke: isDark ? 'rgba(245, 185, 82, 0.72)' : 'rgba(217, 119, 6, 0.65)',
+          width: 1.4,
+          dash: null,
+        },
+        spaceProject: {
+          stroke: hexToRgba(palette[0], isDark ? (hasFocus ? 0.56 : 0.36) : 0.32),
+          width: 1.65,
+          dash: null,
+        },
+        projectTopic: {
+          stroke: hexToRgba(palette[3], isDark ? (hasFocus ? 0.48 : 0.28) : 0.25),
+          width: 1.15,
+          dash: null,
+        },
+        topicConv: {
+          stroke: hexToRgba(palette[1], isDark ? (hasFocus ? 0.46 : 0.22) : 0.20),
+          width: 0.78,
+          dash: null,
+        },
+        projectConv: {
+          stroke: isDark ? 'rgba(148, 163, 184, 0.22)' : 'rgba(100, 116, 139, 0.20)',
+          width: 0.75,
+          dash: useLightFileLines ? null : [3, 4],
+        },
+        tag: {
+          stroke: isDark ? 'rgba(52, 211, 153, 0.32)' : 'rgba(16, 185, 129, 0.28)',
+          width: 0.75,
+          dash: useLightFileLines ? null : [2, 3],
+        },
+        file: {
+          stroke: isDark ? 'rgba(148, 163, 184, 0.16)' : 'rgba(71, 85, 105, 0.15)',
+          width: 0.65,
+          dash: useLightFileLines ? null : [2, 5],
+        },
+      };
+
+      const edgeBuckets = new Map();
+      const arrowEdges = appearance.showArrows ? [] : null;
       for (let i = 0; i < sim.edges.length; i++) {
         const e = sim.edges[i];
         const s = e.sourceNode;
@@ -681,64 +802,68 @@
 
         const edgeHighlighted = hasFocus
           ? e.source === activeFocusId || e.target === activeFocusId
+          : hasEnergyFilter
+          ? isNodeHighlighted(s) || isNodeHighlighted(t)
           : !hasFacet || (s.facetMatched && t.facetMatched);
 
-        ctx.save();
-        ctx.globalAlpha = vis * (edgeHighlighted ? 1 : 0.11);
-
-        let baseW = 1.0;
-        if (e.type === 'fork' || e.type === 'ref') {
-          ctx.strokeStyle = isDark ? 'rgba(245, 185, 82, 0.72)' : 'rgba(217, 119, 6, 0.65)';
-          baseW = 1.35;
-        } else if (e.type === 'spaceProject') {
-          ctx.strokeStyle = isDark ? 'rgba(96, 165, 250, 0.42)' : 'rgba(59, 130, 246, 0.36)';
-          baseW = 1.45;
-        } else if (e.type === 'projectTopic') {
-          ctx.strokeStyle = isDark ? 'rgba(136, 130, 216, 0.32)' : 'rgba(99, 102, 241, 0.28)';
-          baseW = 1.05;
-        } else if (e.type === 'topicConv') {
-          ctx.strokeStyle = isDark ? 'rgba(90, 168, 227, 0.36)' : 'rgba(14, 165, 233, 0.32)';
-          baseW = 0.9;
-        } else if (e.type === 'projectConv') {
-          ctx.setLineDash([3, 4]);
-          ctx.strokeStyle = isDark ? 'rgba(148, 163, 184, 0.28)' : 'rgba(100, 116, 139, 0.25)';
-          baseW = 0.8;
-        } else if (e.type === 'tag') {
-          ctx.setLineDash([2, 3]);
-          ctx.strokeStyle = isDark ? 'rgba(52, 211, 153, 0.35)' : 'rgba(16, 185, 129, 0.30)';
-          baseW = 0.8;
-        } else {
-          ctx.setLineDash([2, 5]);
-          ctx.strokeStyle = isDark ? 'rgba(148, 163, 184, 0.22)' : 'rgba(71, 85, 105, 0.20)';
-          baseW = 0.7;
+        const typeKey = edgeStyles[e.type] ? e.type : 'file';
+        // 若正在淡入（vis < 0.98），单独保留近似透明度分桶；常规完全可见边直接合批为 1 次 stroke
+        const alphaQ = vis >= 0.98 ? (edgeHighlighted ? 10 : 1) : Math.max(1, Math.round(vis * (edgeHighlighted ? 10 : 1)));
+        const bucketKey = `${typeKey}|${alphaQ}`;
+        let list = edgeBuckets.get(bucketKey);
+        if (!list) {
+          list = { typeKey, alpha: alphaQ / 10, edges: [] };
+          edgeBuckets.set(bucketKey, list);
         }
+        list.edges.push(e);
+        if (arrowEdges && edgeHighlighted) {
+          arrowEdges.push({ e, stroke: edgeStyles[typeKey].stroke, alpha: vis });
+        }
+      }
 
-        ctx.lineWidth = (baseW * ews) / Math.max(0.55, Math.sqrt(cam.scale));
+      for (const bucket of edgeBuckets.values()) {
+        const cfg = edgeStyles[bucket.typeKey];
+        ctx.save();
+        ctx.globalAlpha = bucket.alpha;
+        ctx.strokeStyle = cfg.stroke;
+        ctx.lineWidth = (cfg.width * ews) / edgeScaleDiv;
+        if (cfg.dash) ctx.setLineDash(cfg.dash);
         ctx.beginPath();
-        ctx.moveTo(s.x, s.y);
-        ctx.lineTo(t.x, t.y);
+        for (let i = 0; i < bucket.edges.length; i++) {
+          const e = bucket.edges[i];
+          ctx.moveTo(e.sourceNode.x, e.sourceNode.y);
+          ctx.lineTo(e.targetNode.x, e.targetNode.y);
+        }
         ctx.stroke();
+        ctx.restore();
+      }
 
-        // 外观开关「箭头」开启时显示方向箭头（或 fork/ref 聚焦时）
-        if (appearance.showArrows && edgeHighlighted) {
+      if (arrowEdges && arrowEdges.length > 0) {
+        const arrLen = Math.max(4.5, 5.5 * Math.sqrt(ews));
+        for (let i = 0; i < arrowEdges.length; i++) {
+          const { e, stroke, alpha } = arrowEdges[i];
+          const s = e.sourceNode;
+          const t = e.targetNode;
           const ang = Math.atan2(t.y - s.y, t.x - s.x);
           const tipX = t.x - Math.cos(ang) * (t.radius * ns + 3);
           const tipY = t.y - Math.sin(ang) * (t.radius * ns + 3);
-          const arrLen = Math.max(4.5, 5.5 * Math.sqrt(ews));
+          ctx.save();
+          ctx.globalAlpha = alpha;
+          ctx.fillStyle = stroke;
           ctx.beginPath();
-          ctx.setLineDash([]);
           ctx.moveTo(tipX, tipY);
           ctx.lineTo(tipX - arrLen * Math.cos(ang - 0.4), tipY - arrLen * Math.sin(ang - 0.4));
           ctx.lineTo(tipX - arrLen * Math.cos(ang + 0.4), tipY - arrLen * Math.sin(ang + 0.4));
           ctx.closePath();
-          ctx.fillStyle = ctx.strokeStyle;
           ctx.fill();
+          ctx.restore();
         }
-        ctx.restore();
       }
 
-      // 3. 最小展开层 Token 光晕
+      // 3. 最小展开层 Token 光晕（允许光晕之间重叠染色：深色 screen 叠加提亮，浅色 multiply 柔和叠色）
       let hasRunningOrAlert = false;
+      ctx.save();
+      ctx.globalCompositeOperation = isDark ? 'screen' : 'multiply';
       for (let i = 0; i < sim.nodes.length; i++) {
         const n = sim.nodes[i];
         const vis = n.opacity * n.growthAlpha;
@@ -746,19 +871,27 @@
         if (n.status === 'running' || n.status === 'error_or_waiting') hasRunningOrAlert = true;
         if (!n.showHalo) continue;
         const highlighted = isNodeHighlighted(n);
-        const energy = graphEngine.resolveEnergyLevel(n.turns, isDark);
+        const energy = graphEngine.resolveEnergyLevel(n.turns, isDark, paletteKey);
         const haloColor = n.haloAggregated
-          ? isDark
-            ? 'rgba(136, 130, 216, 0.54)'
-            : 'rgba(99, 102, 241, 0.38)'
+          ? hexToRgba(palette[3], isDark ? 0.50 : 0.36)
           : energy.halo;
-        const haloR = graphEngine.computeHaloRadius(n.radius * ns, n.haloTokens, n.haloAggregated);
-        const sprite = getHaloSprite(haloColor, n.haloAggregated);
-        ctx.save();
-        ctx.globalAlpha = vis * (highlighted ? 1 : 0.14);
+        // 单会话与收起态父节点使用同一 Token 比例尺（以 L4 基准半径计算，同时保底完整包裹容器本体）
+        const refRadius = (n.haloAggregated ? Math.min(n.radius, graphEngine.NODE_RADIUS.conv || 3.2) : n.radius) * ns;
+        const haloR = Math.max(
+          n.radius * ns * 1.35,
+          graphEngine.computeHaloRadius(refRadius, n.haloTokens, n.haloAggregated)
+        );
+        const sprite = getHaloSprite(haloColor);
+        ctx.globalAlpha = vis * (highlighted ? 0.94 : 0.12);
         ctx.drawImage(sprite, n.x - haloR, n.y - haloR, haloR * 2, haloR * 2);
-        ctx.restore();
+        // 超重型节点（>= 10M Token，含收起汇总态）叠加柔和双层扩散外晕
+        if ((n.haloTokens || 0) >= 10_000_000) {
+          const outerR = haloR * 1.38;
+          ctx.globalAlpha = vis * (highlighted ? 0.34 : 0.04);
+          ctx.drawImage(sprite, n.x - outerR, n.y - outerR, outerR * 2, outerR * 2);
+        }
       }
+      ctx.restore();
 
       // 4. 绘制节点本体
       for (let i = 0; i < sim.nodes.length; i++) {
@@ -766,18 +899,17 @@
         const vis = n.opacity * n.growthAlpha;
         if (vis <= 0.01) continue;
         const highlighted = isNodeHighlighted(n);
-        const energy = graphEngine.resolveEnergyLevel(n.turns, isDark);
+        const energy = graphEngine.resolveEnergyLevel(n.turns, isDark, paletteKey);
         ctx.save();
         ctx.globalAlpha = vis * (highlighted ? 1 : 0.14);
         drawNodeShape(n, isDark, energy);
         ctx.restore();
       }
 
-      // 5. 精致小号文字标签（固定节点正下方渲染，取消上下翻转避让，杜绝移动闪烁）
-      const fontSize = Math.max(4.5, Math.min(6.8, 6.0 / Math.sqrt(Math.max(0.45, cam.scale))));
-      ctx.font = `500 ${fontSize.toFixed(1)}px system-ui, -apple-system, sans-serif`;
+      // 5. 分层语义缩放标签 LOD（远景看枢纽骨架、中景看主题、近景/聚焦看会话与热点微标）
       ctx.textAlign = 'center';
       ctx.textBaseline = 'top';
+      const baseFont = Math.max(4.6, Math.min(7.2, 6.2 / Math.sqrt(Math.max(0.45, cam.scale))));
 
       for (let i = 0; i < sim.nodes.length; i++) {
         const n = sim.nodes[i];
@@ -785,23 +917,67 @@
         if (vis <= 0.01 || !n.label) continue;
         const isFocused = n.id === activeFocusId;
         const highlighted = isNodeHighlighted(n);
+        const isMajorHub = n.kind === 'space' || n.kind === 'project';
+        const isTopicHub = n.kind === 'topic';
+
+        let lodAlpha = 1;
+        if (!isFocused && !(hasFocus && highlighted) && !(hasEnergyFilter && highlighted)) {
+          if (isMajorHub) {
+            lodAlpha = 1;
+          } else if (isTopicHub) {
+            lodAlpha = cam.scale < 0.52 ? 0 : Math.min(1, (cam.scale - 0.52) / 0.28);
+          } else if (n.isHotNode) {
+            lodAlpha = cam.scale < 0.62 ? 0 : Math.min(1, (cam.scale - 0.62) / 0.28);
+          } else {
+            lodAlpha = cam.scale < 0.88 ? 0 : Math.min(1, (cam.scale - 0.88) / 0.30);
+          }
+        }
 
         let textAlpha = 0;
         if (isFocused) {
           textAlpha = 1;
-        } else if (hasFocus && highlighted) {
-          textAlpha = 0.92;
-        } else if (appearance.textOpacity > 0) {
-          textAlpha = highlighted ? appearance.textOpacity * 0.86 : appearance.textOpacity * 0.14;
+        } else if ((hasFocus || hasEnergyFilter) && highlighted) {
+          textAlpha = 0.94;
+        } else if (appearance.textOpacity > 0 && lodAlpha > 0.02) {
+          textAlpha = highlighted
+            ? appearance.textOpacity * lodAlpha * (isMajorHub ? 0.94 : 0.84)
+            : appearance.textOpacity * lodAlpha * 0.12;
         }
         if (textAlpha <= 0.01) continue;
 
-        const maxLen = isFocused ? 30 : 16;
+        const nodeFont = isMajorHub ? baseFont * 1.24 : isTopicHub ? baseFont * 1.08 : baseFont;
+        const fontWeight = isMajorHub || isFocused ? 600 : 500;
+        const maxLen = isFocused ? 30 : isMajorHub ? 20 : 15;
         const text = n.label.length > maxLen ? `${n.label.slice(0, maxLen - 1)}…` : n.label;
+        const labelY = n.y + n.radius * ns + 2.6;
+
         ctx.save();
         ctx.globalAlpha = vis * textAlpha;
-        ctx.fillStyle = isDark ? '#DCE4F0' : '#334155';
-        ctx.fillText(text, n.x, n.y + n.radius * ns + 2.4);
+        ctx.font = `${fontWeight} ${nodeFont.toFixed(1)}px system-ui, -apple-system, sans-serif`;
+        ctx.fillStyle = isDark
+          ? isMajorHub || isFocused
+            ? '#F1F5F9'
+            : '#CBD5E1'
+          : isMajorHub || isFocused
+          ? '#0F172A'
+          : '#334155';
+        ctx.fillText(text, n.x, labelY);
+
+        // 热点指标：开关打开时给所有可见 L4 子节点显示，关闭时仅高亮/聚焦时显示
+        const shouldShowMetrics =
+          n.kind === 'conv' &&
+          ((n.turns || 0) > 0 || (n.haloTokens || 0) > 0) &&
+          (appearance.showHotMetrics ? true : isFocused || ((hasFocus || hasEnergyFilter) && highlighted));
+        if (shouldShowMetrics) {
+          const metricParts = [];
+          if ((n.turns || 0) > 0) metricParts.push(`${n.turns}t`);
+          if ((n.haloTokens || 0) > 0) metricParts.push(formatCompactMetricTokens(n.haloTokens));
+          const subText = metricParts.join(' · ');
+          const subFont = Math.max(4.0, baseFont * 0.82);
+          ctx.font = `500 ${subFont.toFixed(1)}px system-ui, -apple-system, sans-serif`;
+          ctx.fillStyle = isDark ? 'rgba(148, 163, 184, 0.88)' : 'rgba(71, 85, 105, 0.88)';
+          ctx.fillText(subText, n.x, labelY + nodeFont + 1.4);
+        }
         ctx.restore();
       }
 
@@ -1010,6 +1186,7 @@
       fitToBounds,
       setAppearanceAndForces,
       setPinnedFocus,
+      setEnergyFilter,
       startGrowthAnimation,
       stopGrowthAnimation,
       isGrowing: () => Boolean(growthAnim),

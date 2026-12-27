@@ -2242,7 +2242,7 @@ dialog.lt-dialog::backdrop {
   cursor: pointer;
 }
 
-/* 左下角无分隔线悬浮状态条 */
+/* 左下角无分隔线悬浮状态条与交互式能级图例 */
 .lt-graph-float-bl {
   position: absolute;
   left: 12px;
@@ -2250,21 +2250,63 @@ dialog.lt-dialog::backdrop {
   z-index: 12;
   display: flex;
   align-items: center;
-  gap: 10px;
+  flex-wrap: wrap;
+  gap: 8px;
   font-size: 11px;
   color: var(--muted-foreground, #94a3b8);
   pointer-events: none;
 }
 .lt-graph-legend {
-  display: flex;
+  display: inline-flex;
   align-items: center;
-  gap: 4px;
+  gap: 3px;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--card, #181c27) 72%, transparent);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  border: 1px solid color-mix(in srgb, var(--border, rgba(148, 163, 184, 0.22)) 65%, transparent);
+  pointer-events: auto;
+}
+.lt-graph-legend-label {
+  font-size: 10.5px;
+  opacity: 0.78;
+  padding: 0 2px;
+}
+.lt-graph-legend-sep {
+  opacity: 0.45;
+  padding: 0 2px;
+}
+.lt-graph-legend-chip {
+  appearance: none;
+  border: none;
+  background: transparent;
+  color: var(--muted-foreground, #94a3b8);
+  font: inherit;
+  font-size: 10.5px;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 2px 4px;
+  border-radius: 999px;
+  cursor: pointer;
+  transition: background-color 120ms ease, color 120ms ease;
+}
+.lt-graph-legend-chip:hover {
+  background: color-mix(in srgb, var(--secondary, rgba(148, 163, 184, 0.18)) 80%, transparent);
+  color: var(--foreground, #f1f5f9);
+}
+.lt-graph-legend-chip.is-active {
+  background: color-mix(in srgb, var(--lt-shine-c1, #48c6ef) 24%, transparent);
+  color: var(--foreground, #fff);
+  font-weight: 600;
 }
 .lt-graph-legend-dot {
   width: 6px;
   height: 6px;
   border-radius: 999px;
-  opacity: 0.85;
+  opacity: 0.92;
+  flex: none;
 }
 .lt-graph-tooltip {
   position: fixed;
