@@ -3258,6 +3258,78 @@
       return snapshot;
     }
 
+    function findVerticalScrollContainer(el) {
+      const nextParent = (n) => n?.parentElement || (n?.parentNode && n.parentNode !== doc ? n.parentNode : null);
+      let cur = nextParent(el);
+      const getCS = typeof win?.getComputedStyle === 'function' ? (n) => win.getComputedStyle(n) : null;
+      while (cur && cur !== doc.body && cur !== doc.documentElement) {
+        const overflowY = getCS ? String(getCS(cur)?.overflowY || '') : '';
+        const scrollableStyle = overflowY === 'auto' || overflowY === 'scroll' || overflowY === 'overlay';
+        const canScroll = typeof cur.scrollHeight === 'number' && typeof cur.clientHeight === 'number' && cur.scrollHeight > cur.clientHeight + 1;
+        if (scrollableStyle && canScroll) return cur;
+        cur = nextParent(cur);
+      }
+      // 兜底：若宿主未返回 computedStyle，检查带有真实溢出高度的祖先容器
+      cur = nextParent(el);
+      while (cur && cur !== doc.body && cur !== doc.documentElement) {
+        if (typeof cur.scrollHeight === 'number' && typeof cur.clientHeight === 'number' && cur.scrollHeight > cur.clientHeight + 1) {
+          return cur;
+        }
+        cur = nextParent(cur);
+      }
+      return null;
+    }
+
+    function scrollRowIntoSafeView(targetRow) {
+      if (!targetRow) return;
+      const container = findVerticalScrollContainer(targetRow);
+      if (
+        container &&
+        typeof container.getBoundingClientRect === 'function' &&
+        typeof targetRow.getBoundingClientRect === 'function'
+      ) {
+        const cRect = container.getBoundingClientRect();
+        const rRect = targetRow.getBoundingClientRect();
+        if (cRect && rRect && cRect.height > 0 && rRect.height > 0) {
+          const desiredTop = 24;
+          const desiredBottom = 48; // 避开侧栏下边界约 1.5 行的淡化遮挡区
+          const availExtra = Math.max(0, cRect.height - rRect.height);
+          const totalDesired = desiredTop + desiredBottom;
+          const scale = totalDesired > availExtra && totalDesired > 0 ? availExtra / totalDesired : 1;
+          const safeTop = Math.floor(desiredTop * scale);
+          const safeBottom = Math.floor(desiredBottom * scale);
+
+          const minTop = cRect.top + safeTop;
+          const maxBottom = cRect.bottom - safeBottom;
+
+          // 已完整位于安全可视区域内：不移动列表滚动位置
+          if (rRect.top >= minTop && rRect.bottom <= maxBottom) {
+            return;
+          }
+
+          let delta = 0;
+          if (rRect.top < minTop) {
+            delta = rRect.top - minTop;
+          } else if (rRect.bottom > maxBottom) {
+            delta = rRect.bottom - maxBottom;
+          }
+          if (delta !== 0) {
+            const maxScrollTop = Math.max(0, (container.scrollHeight || 0) - (container.clientHeight || 0));
+            const nextTop = Math.max(0, Math.min(maxScrollTop, (container.scrollTop || 0) + delta));
+            if (Math.abs(nextTop - (container.scrollTop || 0)) >= 1) {
+              if (typeof container.scrollTo === 'function') {
+                container.scrollTo({ top: nextTop, behavior: 'smooth' });
+              } else {
+                container.scrollTop = nextTop;
+              }
+            }
+          }
+          return;
+        }
+      }
+      targetRow.scrollIntoView?.({ behavior: 'smooth', block: 'nearest', inline: 'nearest' });
+    }
+
     function restoreScrollSnapshot(snapshot, { skipRaf = false } = {}) {
       cancelPendingScrollRestore();
       if (!snapshot || snapshot.length === 0) return;
@@ -3583,7 +3655,7 @@
             rootEl.style.minHeight = prevMinHeight;
           }
         }
-        restoreScrollSnapshot(scrollSnapshot, { skipRaf: Boolean(pendingLocateCid) });
+        restoreScrollSnapshot(scrollSnapshot, { skipRaf: Boolean(pendingLocateCid || pendingLocateTarget) });
         const nextMainRects = captureMainSortSnapshot(rootEl);
         applySortFloatAnimations(prevMainRects, nextMainRects, {
           enterParentKeys: new Set(['section:pinned']),
@@ -3610,7 +3682,7 @@
         const sel = `${clsMap[target.type] || '.lt-row-conv'}[data-lt-id="${safeId}"]`;
         const targetRow = rootEl.querySelector(sel);
         if (targetRow) {
-          targetRow.scrollIntoView?.({ behavior: 'smooth', block: 'nearest' });
+          scrollRowIntoSafeView(targetRow);
           if (target.shineOnce) {
             const oldRing = targetRow.querySelector('.lt-locate-shine-ring');
             if (oldRing) oldRing.remove();

@@ -235,7 +235,7 @@
   display: flex;
   flex-direction: column;
   width: 100%;
-  padding: 0 6px 24px;
+  padding: 0 6px 52px;
   gap: 6px;
   font: inherit;
   color: var(--lt-fg);
@@ -363,6 +363,8 @@
   width: 100%;
   min-height: var(--lt-row-h);
   border-radius: var(--lt-radius-md);
+  scroll-margin-top: 24px;
+  scroll-margin-bottom: 48px;
   transition: background-color 110ms ease, color 110ms ease;
   isolation: isolate;
 }
