@@ -3881,22 +3881,30 @@ test('Active sessions persist via syncActivePool and survive cold-start empty ca
   const activePrevBtn = activeRoot.querySelector('.lt-row-conv[data-lt-id="c-prev"]')?.querySelector('.lt-row-btn');
   assert.ok(activePrevBtn, 'active session row button should exist');
 
-  // 4a. 已在安全可视区域内（top=120, bottom=148，远离顶部 24px 与底部 48px 淡化区）-> 不滚动
+  // 4a. 已在安全可视区域内（top=120, bottom=148，远离顶部 24px 与底部 48px 淡化区）-> 不滚动，立即播放从左往右配色渐变流动
   mainTargetRow.getBoundingClientRect = () => ({ top: 120, bottom: 148, height: 28, left: 0, right: 240, width: 240 });
   activePrevBtn.click();
   client.render();
   assert.equal(scrollToCalls.length, 0, 'row already inside safe viewport should not scroll');
   assert.equal(sidebar.scrollTop, 100);
+  assert.ok(mainTargetRow.querySelector('.lt-locate-sweep'), 'sweep highlight should play immediately when no scroll is needed');
 
-  // 4b. 落在底部 1.5 行淡化遮挡区（top=260, bottom=288 > 300 - 48 = 252）-> 仅向下微调 36px 露出，不强行居中
+  // 4b. 落在底部 1.5 行淡化遮挡区（top=260, bottom=288 > 300 - 48 = 252）-> 仅向下微调 36px 露出，且等滚动完成后才播放流动动效
   const liveTargetRow = doc.getElementById('agy-lattice-root')?.querySelector('.lt-row-conv[data-lt-id="c-prev"]');
+  liveTargetRow.querySelector('.lt-locate-sweep')?.remove();
+  liveTargetRow.removeAttribute('data-locate-flash');
   liveTargetRow.getBoundingClientRect = () => ({ top: 260, bottom: 288, height: 28, left: 0, right: 240, width: 240 });
   activePrevBtn.click();
   client.render();
   assert.equal(scrollToCalls.length, 1);
   assert.deepEqual(scrollToCalls[0], { top: 136, behavior: 'smooth' });
+  assert.equal(liveTargetRow.querySelector('.lt-locate-sweep'), null, 'sweep highlight must wait until scroll settles');
+
+  sidebar.dispatchEvent('scrollend');
+  assert.ok(liveTargetRow.querySelector('.lt-locate-sweep'), 'sweep highlight should play once scrollend fires');
   assert.ok(mods.styles.LATTICE_CSS.includes('scroll-margin-top: 24px;'));
   assert.ok(mods.styles.LATTICE_CSS.includes('scroll-margin-bottom: 48px;'));
+  assert.ok(mods.styles.LATTICE_CSS.includes('@keyframes lt-locate-sweep-flow'));
 
   client.teardown();
 });

@@ -392,12 +392,61 @@
     );
   color: var(--lt-fg);
 }
-.lt-row[data-locate-flash="1"] {
-  animation: lt-locate-pulse 1100ms ease-out 1;
+/* 活跃会话定位提示：跳转滚动完成后，会话标题卡片从左往右进行一次配色方案渐变色流动 */
+.lt-locate-sweep {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  overflow: hidden;
+  pointer-events: none;
+  z-index: 2;
+  animation: lt-locate-sweep-frame 860ms ease-out 1 forwards;
 }
-@keyframes lt-locate-pulse {
-  0% { box-shadow: inset 0 0 0 2px var(--lt-primary); background: color-mix(in srgb, var(--lt-primary) 22%, transparent); }
-  100% { box-shadow: inset 0 0 0 0 transparent; }
+.lt-locate-sweep::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  width: 140%;
+  left: -20%;
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    color-mix(in srgb, var(--lt-shine-c1) 28%, transparent) 18%,
+    color-mix(in srgb, var(--lt-shine-blue) 36%, transparent) 36%,
+    color-mix(in srgb, var(--lt-shine-indigo) 38%, transparent) 52%,
+    color-mix(in srgb, var(--lt-shine-violet) 32%, transparent) 68%,
+    color-mix(in srgb, var(--lt-shine-magenta) 22%, transparent) 82%,
+    transparent 100%
+  );
+  will-change: transform, opacity;
+  animation: lt-locate-sweep-flow 820ms cubic-bezier(0.22, 0.85, 0.36, 1) 1 forwards;
+}
+@keyframes lt-locate-sweep-flow {
+  0% {
+    transform: translateX(-95%);
+    opacity: 0;
+  }
+  12% {
+    opacity: 1;
+  }
+  84% {
+    opacity: 1;
+  }
+  100% {
+    transform: translateX(95%);
+    opacity: 0;
+  }
+}
+@keyframes lt-locate-sweep-frame {
+  0% {
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--lt-shine-c1) 0%, transparent);
+  }
+  18% {
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--lt-shine-c1) 46%, transparent);
+  }
+  100% {
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--lt-shine-c1) 0%, transparent);
+  }
 }
 
 /* === 自动排序上浮/下沉移动动效（活跃置顶 / Stick / Pin，左侧起势物理惯性倾斜 + 到位微弹） === */
@@ -1045,6 +1094,8 @@ html[data-lattice-motion-paused="1"] .lt-sort-float-enter {
   .lt-glow-dot,
   .lt-glow-dot::after,
   .lt-row[data-locate-flash="1"],
+  .lt-locate-sweep,
+  .lt-locate-sweep::before,
   .lt-sort-float-up,
   .lt-node.lt-sort-float-up > .lt-row,
   .lt-sort-shift,

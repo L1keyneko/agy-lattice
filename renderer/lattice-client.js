@@ -69,6 +69,7 @@
     let tempExpandedIds = new Set();
     let pendingLocateCid = '';
     let pendingLocateTarget = null;
+    let cancelPendingLocateWait = null;
     let pendingNewConvTopic = null;
     let editingKey = '';
     let renderRaf = 0;
@@ -3304,7 +3305,7 @@
 
           // 已完整位于安全可视区域内：不移动列表滚动位置
           if (rRect.top >= minTop && rRect.bottom <= maxBottom) {
-            return;
+            return { scrolled: false, container, targetTop: container.scrollTop || 0 };
           }
 
           let delta = 0;
@@ -3322,12 +3323,93 @@
               } else {
                 container.scrollTop = nextTop;
               }
+              return { scrolled: true, container, targetTop: nextTop };
             }
           }
-          return;
+          return { scrolled: false, container, targetTop: container.scrollTop || 0 };
         }
       }
       targetRow.scrollIntoView?.({ behavior: 'smooth', block: 'nearest', inline: 'nearest' });
+      return { scrolled: false, container: null, targetTop: 0 };
+    }
+
+    function triggerLocateSweep(rowEl) {
+      if (!rowEl) return;
+      if (rowEl.__ltLocateTimer) {
+        clearTimeout(rowEl.__ltLocateTimer);
+        rowEl.__ltLocateTimer = 0;
+      }
+      const oldSweep = rowEl.querySelector?.('.lt-locate-sweep');
+      if (oldSweep) oldSweep.remove();
+      rowEl.setAttribute('data-locate-flash', '1');
+      const sweep = doc.createElement('span');
+      sweep.className = 'lt-locate-sweep';
+      sweep.setAttribute('aria-hidden', 'true');
+      rowEl.appendChild(sweep);
+      const t = setTimeout(() => {
+        if (rowEl.__ltLocateTimer === t) rowEl.__ltLocateTimer = 0;
+        sweep.remove();
+        rowEl.removeAttribute('data-locate-flash');
+      }, 880);
+      t?.unref?.();
+      rowEl.__ltLocateTimer = t;
+    }
+
+    function runAfterScrollSettled(scrollInfo, callback) {
+      if (typeof cancelPendingLocateWait === 'function') {
+        cancelPendingLocateWait();
+        cancelPendingLocateWait = null;
+      }
+      if (!scrollInfo || !scrollInfo.scrolled || !scrollInfo.container) {
+        callback();
+        return;
+      }
+      const container = scrollInfo.container;
+      const targetTop = Number(scrollInfo.targetTop) || 0;
+      let done = false;
+      let idleTimer = 0;
+      let maxTimer = 0;
+
+      const cleanup = () => {
+        if (idleTimer) {
+          clearTimeout(idleTimer);
+          idleTimer = 0;
+        }
+        if (maxTimer) {
+          clearTimeout(maxTimer);
+          maxTimer = 0;
+        }
+        container.removeEventListener?.('scrollend', finish);
+        container.removeEventListener?.('scroll', onScroll);
+        if (cancelPendingLocateWait === cancel) cancelPendingLocateWait = null;
+      };
+
+      const cancel = () => {
+        if (done) return;
+        done = true;
+        cleanup();
+      };
+
+      const finish = () => {
+        if (done) return;
+        done = true;
+        cleanup();
+        callback();
+      };
+
+      const onScroll = () => {
+        if (done) return;
+        if (idleTimer) clearTimeout(idleTimer);
+        const reached = Math.abs((container.scrollTop || 0) - targetTop) <= 1.5;
+        idleTimer = setTimeout(finish, reached ? 40 : 140);
+        idleTimer?.unref?.();
+      };
+
+      cancelPendingLocateWait = cancel;
+      container.addEventListener?.('scrollend', finish);
+      container.addEventListener?.('scroll', onScroll, { passive: true });
+      maxTimer = setTimeout(finish, 560);
+      maxTimer?.unref?.();
     }
 
     function restoreScrollSnapshot(snapshot, { skipRaf = false } = {}) {
@@ -3682,22 +3764,28 @@
         const sel = `${clsMap[target.type] || '.lt-row-conv'}[data-lt-id="${safeId}"]`;
         const targetRow = rootEl.querySelector(sel);
         if (targetRow) {
-          scrollRowIntoSafeView(targetRow);
-          if (target.shineOnce) {
-            const oldRing = targetRow.querySelector('.lt-locate-shine-ring');
-            if (oldRing) oldRing.remove();
-            const ring = doc.createElement('span');
-            ring.className = 'lt-locate-shine-ring';
-            ring.setAttribute('aria-hidden', 'true');
-            const rotor = doc.createElement('span');
-            rotor.className = 'lt-shine-ring-rotor';
-            ring.appendChild(rotor);
-            targetRow.appendChild(ring);
-            setTimeout(() => ring.remove(), 1520);
-          } else {
-            targetRow.setAttribute('data-locate-flash', '1');
-            setTimeout(() => targetRow.removeAttribute('data-locate-flash'), 1150);
-          }
+          const scrollInfo = scrollRowIntoSafeView(targetRow);
+          runAfterScrollSettled(scrollInfo, () => {
+            if (destroyed) return;
+            const liveRoot = doc.getElementById(ROOT_ID) || rootEl;
+            const liveRow = liveRoot?.querySelector?.(sel) || targetRow;
+            if (!liveRow) return;
+            if (target.shineOnce) {
+              const oldRing = liveRow.querySelector?.('.lt-locate-shine-ring');
+              if (oldRing) oldRing.remove();
+              const ring = doc.createElement('span');
+              ring.className = 'lt-locate-shine-ring';
+              ring.setAttribute('aria-hidden', 'true');
+              const rotor = doc.createElement('span');
+              rotor.className = 'lt-shine-ring-rotor';
+              ring.appendChild(rotor);
+              liveRow.appendChild(ring);
+              const rt = setTimeout(() => ring.remove(), 1520);
+              rt?.unref?.();
+            } else {
+              triggerLocateSweep(liveRow);
+            }
+          });
         }
       }
 
@@ -4116,6 +4204,10 @@
       destroyed = true;
       if (renderRaf) win.cancelAnimationFrame?.(renderRaf);
       cancelPendingScrollRestore();
+      if (typeof cancelPendingLocateWait === 'function') {
+        cancelPendingLocateWait();
+        cancelPendingLocateWait = null;
+      }
       if (navRenderTimer) clearTimeout(navRenderTimer);
       if (reconcileTimer) clearTimeout(reconcileTimer);
       if (pollTimer) clearInterval(pollTimer);
