@@ -2120,6 +2120,172 @@ test('Marking conversation as read after marking unread falls back when host rej
   bridge.dispose();
 });
 
+test('Running conversation replaces archive button with flow-gradient stop icon that stops the conversation, and restores archive when idle', async () => {
+  const { doc, sidebar } = createMiniDom();
+  const win = {
+    document: doc,
+    innerWidth: 1280,
+    innerHeight: 800,
+    location: { pathname: '/' },
+    addEventListener: () => {},
+    removeEventListener: () => {},
+  };
+
+  let convStatus = 'RUNNING';
+  const stoppedIds = [];
+  const archivedIds = [];
+  const nativeConvRow = doc.createElement('div');
+  nativeConvRow.setAttribute('data-testid', 'conversation-row-sidebar');
+  nativeConvRow.setAttribute('data-cascade-id', 'c1');
+  const nativeMenuBtn = doc.createElement('button');
+  nativeMenuBtn.setAttribute('aria-haspopup', 'menu');
+  nativeMenuBtn.__reactFiber$test = {
+    memoizedProps: {},
+    return: {
+      memoizedProps: {
+        onStopConversation: (cid) => {
+          stoppedIds.push(cid);
+          convStatus = 'IDLE';
+        },
+      },
+      return: null,
+    },
+  };
+  nativeConvRow.appendChild(nativeMenuBtn);
+  sidebar.appendChild(nativeConvRow);
+
+  const hostStore = {
+    getState: () => ({
+      sidebar: { groupBy: 'projects' },
+      trajectorySummaries: {
+        summaries: {
+          c1: { title: 'Working Chat', projectId: 'p1', status: convStatus, lastModifiedTime: Date.now() },
+        },
+      },
+    }),
+  };
+  const hostServices = {
+    core: {
+      projectManagementService: {
+        projectsStateProvider: {
+          getState: () => [{ project: { id: 'p1', name: 'Workspace', path: 'D:/ws' } }],
+        },
+      },
+    },
+  };
+  const hostClient = {
+    updateConversationAnnotations: async (cid, ann) => {
+      if (ann?.archived) archivedIds.push(cid);
+      return {};
+    },
+    deleteCascadeTrajectory: async () => ({}),
+  };
+
+  const client = mods.client.createLatticeClient({
+    win,
+    doc,
+    mods,
+    hostStore,
+    hostServices,
+    hostClient,
+    boot: {
+      initialPayload: {
+        settings: { locale: 'zh-CN', activeConversations: { enabled: false } },
+        state: {},
+      },
+    },
+  });
+
+  const row = sidebar.querySelector('.lt-row-conv[data-lt-id="c1"]');
+  assert.ok(row);
+  const primaryBtn = row.querySelectorAll('.lt-icon-btn')[0];
+  assert.ok(primaryBtn);
+
+  // 运行态：归档按钮替换为流光停止图标
+  assert.equal(primaryBtn.getAttribute('data-lt-action'), 'stop');
+  assert.ok(primaryBtn.className.includes('lt-stop-btn'));
+  assert.ok(primaryBtn.querySelector('.lt-stop-flow-icon'), 'Should render flow-gradient stop icon');
+  assert.ok(mods.styles.LATTICE_CSS.includes('.lt-stop-flow-icon'));
+
+  // 点击后调用停止会话（不触发归档），停止后原地切回归档图标
+  primaryBtn.click();
+  await new Promise((r) => setTimeout(r, 20));
+  assert.deepEqual(stoppedIds, ['c1']);
+  assert.deepEqual(archivedIds, []);
+  assert.equal(primaryBtn.getAttribute('data-lt-action'), 'archive');
+  assert.ok(!primaryBtn.className.includes('lt-stop-btn'));
+  assert.equal(primaryBtn.querySelector('.lt-stop-flow-icon'), null);
+  assert.ok(primaryBtn.querySelector('svg'), 'Should restore archive SVG icon when idle');
+
+  client.teardown();
+});
+
+test('stopConversation reuses shared native sidebar menu stop callback even when target row is off-screen', async () => {
+  const { doc, sidebar } = createMiniDom();
+  const nativeStopped = [];
+
+  // 仅挂载另一个可见的原生会话行（目标 c-offscreen 不在原生 DOM 视口中），父级 Fiber 挂共享原生菜单回调
+  const otherRow = doc.createElement('div');
+  otherRow.setAttribute('data-testid', 'conversation-row-sidebar');
+  otherRow.setAttribute('data-cascade-id', 'c-other');
+  const menuBtn = doc.createElement('button');
+  menuBtn.setAttribute('aria-haspopup', 'menu');
+  menuBtn.__reactFiber$test = {
+    memoizedProps: {},
+    return: {
+      memoizedProps: {
+        onStopConversation: (cid) => {
+          nativeStopped.push(cid);
+        },
+      },
+      return: null,
+    },
+  };
+  otherRow.appendChild(menuBtn);
+  sidebar.appendChild(otherRow);
+
+  const bridge = mods.host.createHostBridge({
+    win: { document: doc, location: { pathname: '/' } },
+    doc,
+    hostStore: { getState: () => ({}) },
+    hostClient: {
+      updateConversationAnnotations: async () => ({}),
+      deleteCascadeTrajectory: async () => ({}),
+    },
+  });
+
+  const res = await bridge.stopConversation('c-offscreen');
+  assert.equal(res.ok, true);
+  assert.equal(res.viaNativeMenuCallback, 'onStopConversation');
+  assert.deepEqual(nativeStopped, ['c-offscreen']);
+
+  // 当原生侧栏 Fiber 无停止 prop 时，自动按原型链与参数特征回退到宿主 client.cancelCascadeInvocation({ cascadeId })
+  otherRow.remove();
+  const clientStopped = [];
+  class MockHostClient {
+    async updateConversationAnnotations() { return {}; }
+    async deleteCascadeTrajectory() { return {}; }
+    async cancelCascadeInvocation(req) {
+      if (!req || typeof req.cascadeId !== 'string') throw new TypeError('cascadeId required');
+      clientStopped.push(req.cascadeId);
+      return {};
+    }
+  }
+  const bridge2 = mods.host.createHostBridge({
+    win: { document: doc, location: { pathname: '/' } },
+    doc,
+    hostStore: { getState: () => ({}) },
+    hostClient: new MockHostClient(),
+  });
+  const res2 = await bridge2.stopConversation('c-proto');
+  assert.equal(res2.ok, true);
+  assert.equal(res2.viaClientMethod, 'cancelCascadeInvocation');
+  assert.deepEqual(clientStopped, ['c-proto']);
+
+  bridge2.dispose();
+  bridge.dispose();
+});
+
 test('Running shine ring starts blue-dominant, ramps heat over time up to 1.00, and desyncs phase per conversation', () => {
   const { doc } = createMiniDom();
   const now = Date.now();

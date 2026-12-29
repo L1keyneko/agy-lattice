@@ -1224,6 +1224,46 @@
     lt-aurora-shift 4.5s ease-in-out infinite,
     lt-dot-converge-in 480ms cubic-bezier(0.22, 1, 0.36, 1) 1;
 }
+
+/* 运行中会话行内「停止会话」流光图标 */
+.lt-stop-btn {
+  opacity: 0.96;
+}
+.lt-stop-btn:hover {
+  opacity: 1;
+}
+.lt-stop-flow-icon {
+  display: inline-block;
+  width: 16px;
+  height: 16px;
+  flex-shrink: 0;
+  background-image: linear-gradient(
+    135deg,
+    var(--lt-shine-c1),
+    var(--lt-shine-blue),
+    var(--lt-shine-indigo),
+    var(--lt-shine-violet),
+    var(--lt-shine-magenta),
+    var(--lt-shine-red),
+    var(--lt-shine-c1)
+  );
+  background-size: 280% 280%;
+  background-position: 0% 50%;
+  animation: lt-aurora-shift 4.2s ease-in-out infinite;
+  -webkit-mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath fill='%23000' d='M8,16h8V8H8v8Zm4,6q-2.07,0-3.9-0.79q-1.82-0.79-3.17-2.14Q3.58,17.73 2.79,15.9T2,12Q2,9.92 2.79,8.1Q3.58,6.27 4.93,4.93Q6.28,3.57 8.1,2.79Q9.93,2 12,2t3.9,0.79t3.17,2.14q1.35,1.35 2.14,3.17Q22,9.92 22,12t-0.79,3.9t-2.14,3.17q-1.35,1.35-3.17,2.14T12,22Zm0-2q3.35,0 5.68-2.32T20,12T17.68,6.32T12,4T6.33,6.32T4,12t2.33,5.68T12,20Zm0-8Z'/%3E%3C/svg%3E");
+  -webkit-mask-repeat: no-repeat;
+  -webkit-mask-position: center;
+  -webkit-mask-size: contain;
+  mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath fill='%23000' d='M8,16h8V8H8v8Zm4,6q-2.07,0-3.9-0.79q-1.82-0.79-3.17-2.14Q3.58,17.73 2.79,15.9T2,12Q2,9.92 2.79,8.1Q3.58,6.27 4.93,4.93Q6.28,3.57 8.1,2.79Q9.93,2 12,2t3.9,0.79t3.17,2.14q1.35,1.35 2.14,3.17Q22,9.92 22,12t-0.79,3.9t-2.14,3.17q-1.35,1.35-3.17,2.14T12,22Zm0-2q3.35,0 5.68-2.32T20,12T17.68,6.32T12,4T6.33,6.32T4,12t2.33,5.68T12,20Zm0-8Z'/%3E%3C/svg%3E");
+  mask-repeat: no-repeat;
+  mask-position: center;
+  mask-size: contain;
+  will-change: background-position;
+}
+[data-lattice-spacing="compact"] .lt-stop-flow-icon {
+  width: 14px !important;
+  height: 14px !important;
+}
 @keyframes lt-aurora-shift {
   0% { background-position: 0% 50%; }
   50% { background-position: 100% 50%; }
@@ -1243,9 +1283,11 @@
 html[data-lattice-motion-paused="1"] .lt-shine-ring-rotor,
 html[data-lattice-motion-paused="1"] .lt-glow-dot,
 html[data-lattice-motion-paused="1"] .lt-glow-dot::after,
+html[data-lattice-motion-paused="1"] .lt-stop-flow-icon,
 [data-lattice-offscreen="1"] .lt-shine-ring-rotor,
 [data-lattice-offscreen="1"] .lt-glow-dot,
-[data-lattice-offscreen="1"] .lt-glow-dot::after {
+[data-lattice-offscreen="1"] .lt-glow-dot::after,
+[data-lattice-offscreen="1"] .lt-stop-flow-icon {
   animation-play-state: paused !important;
 }
 html[data-lattice-motion-paused="1"] .lt-sort-float-up,
@@ -1263,6 +1305,7 @@ html[data-lattice-motion-paused="1"] .lt-empty-dia-text.is-revealing {
   .lt-shine-ring-rotor,
   .lt-glow-dot,
   .lt-glow-dot::after,
+  .lt-stop-flow-icon,
   .lt-row[data-locate-flash="1"],
   .lt-locate-sweep,
   .lt-locate-sweep::before,

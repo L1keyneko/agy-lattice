@@ -1591,11 +1591,174 @@
       });
     }
 
+    const NATIVE_STOP_PROP_RE =
+      /^(?:on)?(?:Stop|Cancel|Abort|Interrupt|Terminate)(?:Conv|Conversation|Cascade|Invocation|Run|Running|Agent|Execution|Task)?(?:Click)?$/i;
+    const NATIVE_STOP_MENU_ITEM_RE = /\b(?:stop|cancel|abort|interrupt|terminate)\b|停止|中止/i;
+
+    function findStopActionInMenuArray(arr) {
+      if (!isArr(arr)) return null;
+      for (const entry of arr) {
+        if (!isObj(entry)) continue;
+        const tag = `${entry.id || ''} ${entry.key || ''} ${entry.label || ''} ${entry.title || ''}`;
+        if (NATIVE_STOP_MENU_ITEM_RE.test(tag)) {
+          const fn =
+            (isFn(entry.onClick) && entry.onClick) ||
+            (isFn(entry.onSelect) && entry.onSelect) ||
+            (isFn(entry.action) && entry.action) ||
+            null;
+          if (fn) return { fn, name: String(entry.id || entry.label || 'menuItem'), passCid: fn.length >= 1 };
+        }
+        if (isArr(entry.submenu) || isArr(entry.children) || isArr(entry.items)) {
+          const nested = findStopActionInMenuArray(entry.submenu || entry.children || entry.items);
+          if (nested) return nested;
+        }
+      }
+      return null;
+    }
+
+    function readFreshNativeStopHandlers(targetCid) {
+      const listEl = qs(doc, SIDEBAR_SEL);
+      let exactRowHandler = null;
+      let sharedHandler = null;
+
+      const scanFiberChain = (startFiber, isTargetRow) => {
+        let f = startFiber;
+        for (let d = 0; d < 28 && f; d++, f = f.return) {
+          const mp = f.memoizedProps;
+          if (!mp || typeof mp !== 'object') continue;
+          const keys = Object.keys(mp);
+          for (const k of keys) {
+            if (isTargetRow && !exactRowHandler && (k === 'items' || k === 'menuItems' || k === 'actions' || k === 'contextMenuItems')) {
+              const found = findStopActionInMenuArray(mp[k]);
+              if (found) exactRowHandler = found;
+            }
+            if (!NATIVE_STOP_PROP_RE.test(k)) continue;
+            const fn = mp[k];
+            if (!isFn(fn)) continue;
+            const isClickZeroArg = /Click$/i.test(k) && fn.length === 0;
+            if (isTargetRow && !exactRowHandler) {
+              exactRowHandler = { fn, name: k, passCid: !isClickZeroArg };
+            }
+            if (!isClickZeroArg && !sharedHandler) {
+              sharedHandler = { fn, name: k, passCid: true };
+            }
+          }
+          if (exactRowHandler && sharedHandler) break;
+        }
+      };
+
+      if (listEl) {
+        const nativeRows = qsa(listEl, '[data-testid="conversation-row-sidebar"]').filter(
+          (el) => !el.closest?.('[data-lattice-owned="1"]')
+        );
+        for (const row of nativeRows) {
+          const rowCid = String(ga(row, 'data-cascade-id') || '').trim();
+          const isTarget = Boolean(targetCid && rowCid === targetCid);
+          const trigger = qs(row, 'button[aria-haspopup="menu"]') || row;
+          scanFiberChain(findFiber(trigger) || findFiber(row), isTarget);
+          if (exactRowHandler) break;
+        }
+        if (!sharedHandler) {
+          scanFiberChain(findFiber(listEl), false);
+        }
+      }
+      return { exactRowHandler, sharedHandler };
+    }
+
+    function inferStopArgCandidates(fn, cid) {
+      const src = safe(() => Function.prototype.toString.call(fn)) || '';
+      if (/\.\s*cascadeId\b|\{\s*cascadeId\b/.test(src)) {
+        return [{ cascadeId: cid }, cid, { conversationId: cid }];
+      }
+      if (/\.\s*conversationId\b|\{\s*conversationId\b/.test(src)) {
+        return [{ conversationId: cid }, cid, { cascadeId: cid }];
+      }
+      // 与同对象上的 deleteCascadeTrajectory(cid) / updateConversationAnnotations(cid, ...) 保持一致，优先传字符串 cid
+      return [cid, { cascadeId: cid }, { conversationId: cid }];
+    }
+
+    function collectStopMethodNames(target) {
+      const preferred = [
+        'cancelCascadeInvocation',
+        'cancelCascadeSteps',
+        'forceStopCascadeTree',
+        'cancelCascade',
+        'stopCascade',
+        'abortCascade',
+        'cancelConversation',
+        'stopConversation',
+      ];
+      const names = [];
+      const seen = new Set();
+      const add = (k) => {
+        if (!k || seen.has(k)) return;
+        if (isFn(target[k])) {
+          seen.add(k);
+          names.push(k);
+        }
+      };
+      for (const k of preferred) add(k);
+      let proto = target;
+      for (let depth = 0; depth < 4 && isObj(proto) && proto !== Object.prototype; depth++) {
+        for (const k of safe(() => Object.getOwnPropertyNames(proto)) || []) {
+          if (/^(?:cancel|stop|abort|interrupt).*(?:cascade|invocation|step|tree|conv)/i.test(k)) {
+            add(k);
+          }
+        }
+        proto = safe(() => Object.getPrototypeOf(proto));
+      }
+      return names;
+    }
+
     async function stopConversation(cid) {
       if (!cid) return { ok: false };
       probe();
-      const fn = client?.cancelCascadeInvocation || client?.forceStopCascadeTree;
-      return isFn(fn) ? runClient(() => fn.call(client, { conversationId: cid })) : { ok: false };
+
+      // 1. 复用原生侧栏菜单的停止回调
+      const { exactRowHandler, sharedHandler } = readFreshNativeStopHandlers(cid);
+      if (exactRowHandler) {
+        const r = await runClient(() => (exactRowHandler.passCid ? exactRowHandler.fn(cid) : exactRowHandler.fn()));
+        if (r.ok) return { ...r, viaNativeMenuCallback: exactRowHandler.name };
+      }
+      if (sharedHandler) {
+        const r = await runClient(() => sharedHandler.fn(cid));
+        if (r.ok) return { ...r, viaNativeMenuCallback: sharedHandler.name };
+      }
+
+      // 2. 与原生菜单底层同源：调用宿主 client 取消方法
+      if (isObj(client)) {
+        const methodNames = collectStopMethodNames(client);
+        for (const name of methodNames) {
+          const fn = client[name];
+          for (const arg of inferStopArgCandidates(fn, cid)) {
+            const r = await runClient(() => fn.call(client, arg));
+            if (r.ok) return { ...r, viaClientMethod: name };
+          }
+        }
+      }
+
+      // 3. 若宿主通过 commandsService 注册了中止命令，作为最终回退
+      const cs = services?.core?.commandsService;
+      if (isFn(cs?.executeCommand)) {
+        const cmds = ['cancelCascade', 'cancelCascadeInvocation', 'stopConversation', 'stopConvo', 'cancelConversation'];
+        const hasCheck = isFn(cs.hasCommand);
+        const getCheck = !hasCheck && isFn(cs.getCommand);
+        for (const cmd of cmds) {
+          if (hasCheck && !safe(() => cs.hasCommand(cmd))) continue;
+          if (getCheck && !safe(() => cs.getCommand(cmd))) continue;
+          const r = await runClient(() => cs.executeCommand(cmd, cid));
+          if (r.ok) return { ...r, viaCommand: cmd };
+        }
+      }
+
+      safe(() => {
+        win?.console?.warn?.('[agy-lattice] stopConversation failed', {
+          cid,
+          hasClient: Boolean(client),
+          clientStopMethods: isObj(client) ? collectStopMethodNames(client) : [],
+        });
+      });
+      return { ok: false };
     }
 
     async function deleteConversation(cid) {

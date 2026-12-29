@@ -1226,6 +1226,19 @@
     return el(doc, 'span', 'lt-glow-dot', null, { 'data-tone': tone, 'aria-hidden': 'true' });
   }
 
+  function buildStopFlowIcon(doc, size = 16) {
+    const px = `${Math.max(12, Number(size) || 16)}px`;
+    const node = el(doc, 'span', 'lt-stop-flow-icon shrink-0', null, {
+      'aria-hidden': 'true',
+      'data-lt-icon': 'stop-flow',
+    });
+    if (node.style) {
+      node.style.width = px;
+      node.style.height = px;
+    }
+    return node;
+  }
+
   G.__AGY_LATTICE_MODS__ = G.__AGY_LATTICE_MODS__ || {};
   G.__AGY_LATTICE_MODS__.ui = {
     NATIVE_MENU_CLASS,
@@ -1252,6 +1265,7 @@
     buildShineRing,
     updateShineRing,
     buildGlowDot,
+    buildStopFlowIcon,
   };
   if (typeof module === 'object' && module.exports) {
     module.exports = G.__AGY_LATTICE_MODS__.ui;

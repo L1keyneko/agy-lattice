@@ -1797,7 +1797,11 @@
         items.push({
           icon: 'stop',
           label: tr('action.stopRunning'),
-          onClick: () => host.stopConversation(conv.cascadeId).then(() => scheduleRender(true)),
+          onClick: async () => {
+            const r = await host.stopConversation(conv.cascadeId);
+            if (r && r.ok === false) toast.show(tr('toast.actionFailed'));
+            scheduleRender(true);
+          },
         });
       }
 
@@ -2294,6 +2298,22 @@
         setAttrIfChanged(parts.activeRemoveBtn, 'title', removeLabel);
         setAttrIfChanged(parts.activeRemoveBtn, 'hidden', isActiveConv ? '' : null);
         setAttrIfChanged(row, 'data-no-actions', isActiveConv ? '1' : null);
+      } else if (!fromActiveZone && parts.primaryActionBtn) {
+        const wantMode = conv.running ? 'stop' : 'archive';
+        const btnLabel = wantMode === 'stop' ? tr('action.stopRunning') : tr('action.archive');
+        setAttrIfChanged(parts.primaryActionBtn, 'aria-label', btnLabel);
+        setAttrIfChanged(parts.primaryActionBtn, 'title', btnLabel);
+        setAttrIfChanged(parts.primaryActionBtn, 'data-lt-action', wantMode);
+        if (parts.primaryActionMode !== wantMode) {
+          parts.primaryActionMode = wantMode;
+          if (wantMode === 'stop') {
+            parts.primaryActionBtn.classList?.add('lt-stop-btn');
+            parts.primaryActionBtn.replaceChildren(Ui.buildStopFlowIcon(doc, 16));
+          } else {
+            parts.primaryActionBtn.classList?.remove('lt-stop-btn');
+            parts.primaryActionBtn.replaceChildren(Ui.makeIcon(doc, 'archive', 16));
+          }
+        }
       }
 
       syncRowIndicator(
@@ -2320,7 +2340,17 @@
         'data-lt-id': conv.cascadeId,
       }, [btn]);
 
-      row.__ltParts = { btn, titleEl, metaEl, metaTextEl: null, stickEl: null, pinEl: null, activeRemoveBtn: null };
+      row.__ltParts = {
+        btn,
+        titleEl,
+        metaEl,
+        metaTextEl: null,
+        stickEl: null,
+        pinEl: null,
+        activeRemoveBtn: null,
+        primaryActionBtn: null,
+        primaryActionMode: fromActiveZone ? 'activeRemove' : 'archive',
+      };
       row.__ltCtx = { conv, scope, projectId, spaceId, topicId, fromActiveZone };
 
       const primaryActionBtn = fromActiveZone
@@ -2330,6 +2360,12 @@
           })
         : Ui.makeIconBtn(doc, 'archive', 16, tr('action.archive'), async () => {
             const cur = row.__ltCtx?.conv || conv;
+            if (cur.running) {
+              const r = await host.stopConversation(cur.cascadeId);
+              if (r && r.ok === false) toast.show(tr('toast.actionFailed'));
+              scheduleRender(true);
+              return;
+            }
             const r = await host.archiveConversation(cur.cascadeId);
             if (r.ok) {
               toast.show(tr('toast.archivedConv', { name: cur.title || tr('common.untitled') }), {
@@ -2341,6 +2377,8 @@
           });
       if (fromActiveZone) {
         row.__ltParts.activeRemoveBtn = primaryActionBtn;
+      } else {
+        row.__ltParts.primaryActionBtn = primaryActionBtn;
       }
 
       const actionButtons = [primaryActionBtn];
