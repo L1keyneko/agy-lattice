@@ -1980,7 +1980,7 @@
       const children = Array.from(bodyEl.children || []);
       let idx = 0;
       for (const ch of children) {
-        if (!ch || ch.getAttribute?.('data-lt-kind') !== 'conv') continue;
+        if (!ch || ch.getAttribute?.('data-lt-kind') !== 'conv' || ch.getAttribute?.('data-lt-exiting') === '1') continue;
         const cid = ch.getAttribute('data-lt-id');
         if (!cid) continue;
         const rect = readElementRect(ch);
@@ -2287,6 +2287,15 @@
         parts.metaTextEl = null;
       }
 
+      if (fromActiveZone && parts.activeRemoveBtn) {
+        const isActiveConv = Engine.resolveConversationStatus(conv).priority > 0;
+        const removeLabel = tr('action.removeFromActive');
+        setAttrIfChanged(parts.activeRemoveBtn, 'aria-label', removeLabel);
+        setAttrIfChanged(parts.activeRemoveBtn, 'title', removeLabel);
+        setAttrIfChanged(parts.activeRemoveBtn, 'hidden', isActiveConv ? '' : null);
+        setAttrIfChanged(row, 'data-no-actions', isActiveConv ? '1' : null);
+      }
+
       syncRowIndicator(
         row,
         parts.metaEl,
@@ -2311,31 +2320,44 @@
         'data-lt-id': conv.cascadeId,
       }, [btn]);
 
-      row.__ltParts = { btn, titleEl, metaEl, metaTextEl: null, stickEl: null, pinEl: null };
+      row.__ltParts = { btn, titleEl, metaEl, metaTextEl: null, stickEl: null, pinEl: null, activeRemoveBtn: null };
       row.__ltCtx = { conv, scope, projectId, spaceId, topicId, fromActiveZone };
 
-      const actions = Ui.el(doc, 'div', 'lt-row-actions', null, null, [
-        Ui.makeIconBtn(doc, 'archive', 16, tr('action.archive'), async () => {
-          const cur = row.__ltCtx?.conv || conv;
-          const r = await host.archiveConversation(cur.cascadeId);
-          if (r.ok) {
-            toast.show(tr('toast.archivedConv', { name: cur.title || tr('common.untitled') }), {
-              actionLabel: tr('common.undo'),
-              onAction: () => host.unarchiveConversation(cur.cascadeId).then(() => scheduleRender(true)),
-            });
-            scheduleRender(true);
-          }
-        }),
-        Ui.makeIconBtn(doc, 'moreHoriz', 16, tr('action.more'), (b) => {
-          const cur = row.__ltCtx;
-          openConvMenu(cur.conv, b, row, {
-            scope: cur.scope,
-            projectId: cur.projectId,
-            topicId: cur.topicId,
-            fromActiveZone: cur.fromActiveZone,
+      const primaryActionBtn = fromActiveZone
+        ? Ui.makeIconBtn(doc, 'activeRemove', 16, tr('action.removeFromActive'), () => {
+            const cur = row.__ltCtx?.conv || conv;
+            removeFromActiveZone(cur.cascadeId);
+          })
+        : Ui.makeIconBtn(doc, 'archive', 16, tr('action.archive'), async () => {
+            const cur = row.__ltCtx?.conv || conv;
+            const r = await host.archiveConversation(cur.cascadeId);
+            if (r.ok) {
+              toast.show(tr('toast.archivedConv', { name: cur.title || tr('common.untitled') }), {
+                actionLabel: tr('common.undo'),
+                onAction: () => host.unarchiveConversation(cur.cascadeId).then(() => scheduleRender(true)),
+              });
+              scheduleRender(true);
+            }
           });
-        }),
-      ]);
+      if (fromActiveZone) {
+        row.__ltParts.activeRemoveBtn = primaryActionBtn;
+      }
+
+      const actionButtons = [primaryActionBtn];
+      if (!fromActiveZone) {
+        actionButtons.push(
+          Ui.makeIconBtn(doc, 'moreHoriz', 16, tr('action.more'), (b) => {
+            const cur = row.__ltCtx;
+            openConvMenu(cur.conv, b, row, {
+              scope: cur.scope,
+              projectId: cur.projectId,
+              topicId: cur.topicId,
+              fromActiveZone: cur.fromActiveZone,
+            });
+          })
+        );
+      }
+      const actions = Ui.el(doc, 'div', 'lt-row-actions', null, null, actionButtons);
       row.appendChild(actions);
 
       btn.addEventListener('click', (e) => {
@@ -2772,6 +2794,107 @@
       return Ui.el(doc, 'div', 'lt-node', null, { 'data-lt-node-key': `space:${spaceNode.id}` }, [row, body]);
     }
 
+    function isConversationActiveInCatalog(cascadeId) {
+      const conv = (currentCatalog.conversations || []).find((c) => c && c.cascadeId === cascadeId);
+      if (!conv) return false;
+      return Engine.resolveConversationStatus(conv).priority > 0;
+    }
+
+    function removeFromActiveZone(cascadeId) {
+      const cid = typeof cascadeId === 'string' ? cascadeId.trim() : '';
+      if (!cid || isConversationActiveInCatalog(cid)) return;
+      const nextPool = activePool.filter((e) => e.cascadeId !== cid);
+      if (nextPool.length === activePool.length) return;
+      activePool = nextPool;
+      const persistedEntries = toPersistedActivePoolEntries(activePool);
+      lastPersistedActivePoolSig = serializeActivePool(persistedEntries);
+      dispatchPatch({ type: 'syncActivePool', entries: persistedEntries }, { skipRender: true });
+      scheduleRender(true);
+    }
+
+    function clearAllActiveZone() {
+      if (settings.activeConversations?.mode === 'strict_remove') return;
+      if (activePool.length === 0) return;
+      const nextPool = activePool.filter((entry) => isConversationActiveInCatalog(entry.cascadeId));
+      if (nextPool.length === activePool.length) return;
+      activePool = nextPool;
+      activeExpandedMore = false;
+      const persistedEntries = toPersistedActivePoolEntries(activePool);
+      lastPersistedActivePoolSig = serializeActivePool(persistedEntries);
+      dispatchPatch({ type: 'syncActivePool', entries: persistedEntries }, { skipRender: true });
+      scheduleRender(true);
+    }
+
+    function ensureActiveEmptyEl(refs, { reveal = false } = {}) {
+      const text = tr('empty.active');
+      if (!refs.emptyEl) {
+        const span = Ui.el(doc, 'span', 'lt-empty-dia-text', text);
+        refs.emptyEl = Ui.el(doc, 'div', 'lt-empty', null, null, [span]);
+        refs.emptyTextEl = span;
+      } else {
+        setTextIfChanged(refs.emptyTextEl || refs.emptyEl, text);
+      }
+      if (reveal && refs.emptyTextEl && canPlaySortAnimation()) {
+        if (refs.emptyRevealTimer) {
+          clearTimeout(refs.emptyRevealTimer);
+          refs.emptyRevealTimer = 0;
+        }
+        refs.emptyTextEl.classList?.remove('is-revealing');
+        void refs.emptyTextEl.offsetWidth;
+        refs.emptyTextEl.classList?.add('is-revealing');
+        const spanRef = refs.emptyTextEl;
+        const t = setTimeout(() => {
+          if (refs.emptyRevealTimer === t) refs.emptyRevealTimer = 0;
+          spanRef.classList?.remove('is-revealing');
+        }, 960);
+        t?.unref?.();
+        refs.emptyRevealTimer = t;
+      }
+      return refs.emptyEl;
+    }
+
+    function clearActiveExitingItems(refs) {
+      if (!refs) return;
+      if (refs.emptyRevealTimer) {
+        clearTimeout(refs.emptyRevealTimer);
+        refs.emptyRevealTimer = 0;
+      }
+      if (!Array.isArray(refs.exitingItems)) return;
+      for (const ex of refs.exitingItems) {
+        if (ex.timer) clearTimeout(ex.timer);
+        ex.el?.remove?.();
+      }
+      refs.exitingItems = [];
+    }
+
+    function cloneActiveRowForExit(row, cid, exitCls = 'lt-sort-float-exit') {
+      let ghost = null;
+      if (row && typeof row.cloneNode === 'function') {
+        ghost = row.cloneNode(true);
+      } else {
+        const label = row?.getAttribute?.('data-lt-label') || row?.querySelector?.('.lt-row-title')?.textContent || '';
+        const titleEl = Ui.el(doc, 'span', 'lt-row-title', label);
+        const btn = Ui.el(doc, 'div', 'lt-row-btn', null, null, [titleEl]);
+        ghost = Ui.el(doc, 'div', 'lt-row', null, null, [btn]);
+      }
+      if (!ghost) return null;
+      ghost.removeAttribute?.('id');
+      ghost.removeAttribute?.('data-lt-kind');
+      ghost.removeAttribute?.('data-lt-draggable');
+      ghost.removeAttribute?.('data-lt-drop-target');
+      ghost.removeAttribute?.('data-locate-flash');
+      ghost.setAttribute?.('data-lt-exiting', '1');
+      ghost.setAttribute?.('data-lt-exit-id', cid);
+      ghost.setAttribute?.('aria-hidden', 'true');
+      const clsTokens = String(ghost.className || '')
+        .split(/\s+/)
+        .filter((c) => c && c !== 'lt-row-conv' && !SORT_ANIM_CLASSES.includes(c));
+      if (!clsTokens.includes('lt-row')) clsTokens.unshift('lt-row');
+      clsTokens.push('lt-row-conv-exit', exitCls);
+      ghost.className = clsTokens.join(' ');
+      return ghost;
+    }
+
     function ensureActiveZoneMounted(sidebarEl) {
       const existing = doc.getElementById(ACTIVE_ROOT_ID);
       if (activeRefs && activeRefs.rootEl === existing && existing && isNodeConnected(existing)) {
@@ -2787,7 +2910,15 @@
         titleGroupEl,
       ]);
       const metaEl = Ui.el(doc, 'span', 'lt-row-meta');
-      const head = Ui.el(doc, 'div', 'lt-section-head', null, null, [toggleBtn, metaEl]);
+      const clearBtn = Ui.makeIconBtn(
+        doc,
+        'activeClearAll',
+        16,
+        tr('action.clearActive'),
+        () => clearAllActiveZone(),
+        'lt-active-clear-btn'
+      );
+      const head = Ui.el(doc, 'div', 'lt-section-head', null, null, [toggleBtn, metaEl, clearBtn]);
       const body = Ui.el(doc, 'div', 'lt-section-body');
       const rootEl = Ui.markOwned(Ui.el(doc, 'section', 'lt-active-root', null, { id: ACTIVE_ROOT_ID }, [head, body]));
 
@@ -2811,16 +2942,22 @@
         titleGroupEl,
         countEl: null,
         metaEl,
+        clearBtn,
         body,
         emptyEl: null,
+        emptyTextEl: null,
+        emptyRevealTimer: 0,
         moreBtn: null,
         convRows: new Map(),
+        exitingItems: [],
+        lastOrderSig: '',
       };
       return activeRefs;
     }
 
     function syncActiveZone(activeResult, activeCid, sidebarEl) {
       if (!settings.activeConversations.enabled) {
+        clearActiveExitingItems(activeRefs);
         if (activeRefs?.rootEl) activeRefs.rootEl.remove();
         else doc.getElementById(ACTIVE_ROOT_ID)?.remove();
         activeRefs = null;
@@ -2836,6 +2973,14 @@
       setAttrIfChanged(refs.toggleBtn, 'aria-expanded', collapsed ? 'false' : 'true');
       setAttrIfChanged(refs.chevEl, 'data-expanded', collapsed ? '0' : '1');
       setTextIfChanged(refs.titleEl, tr('section.activeConversations'));
+      if (refs.clearBtn) {
+        const clearLabel = tr('action.clearActive');
+        const removableCount = Math.max(0, count - (Number(activeResult.activeCount) || 0));
+        const showClearBtn = settings.activeConversations?.mode !== 'strict_remove' && removableCount > 0;
+        setAttrIfChanged(refs.clearBtn, 'aria-label', clearLabel);
+        setAttrIfChanged(refs.clearBtn, 'title', clearLabel);
+        setAttrIfChanged(refs.clearBtn, 'hidden', showClearBtn ? null : '');
+      }
 
       if (count > 0) {
         if (!refs.countEl) {
@@ -2853,6 +2998,7 @@
       setAttrIfChanged(refs.body, 'hidden', collapsed ? '' : null);
 
       if (collapsed) {
+        clearActiveExitingItems(refs);
         activeZoneWasCollapsed = true;
         activeZoneInitialized = true;
         return;
@@ -2860,14 +3006,20 @@
       const justExpanded = activeZoneWasCollapsed;
       activeZoneWasCollapsed = false;
 
+      const nextOrderSig = activeResult.visibleItems.map((it) => it.cascadeId).join('|');
+      const orderChanged = nextOrderSig !== (refs.lastOrderSig || '');
+      const prevWasNonEmpty = Boolean(refs.lastOrderSig);
+
+      // 仅在成员或顺序真正发生变化时清理并重算动效，避免 10ms 后 syncActivePool 广播回流误杀刚启动的入场动效
+      const prevActiveRects = orderChanged ? captureActiveSortSnapshot(refs.body) : null;
+      if (orderChanged && prevActiveRects) {
+        clearSortSnapshotAnimStates(prevActiveRects);
+      }
+
       const desiredChildren = [];
       const nextConvRows = new Map();
 
-      if (activeResult.visibleItems.length === 0) {
-        if (!refs.emptyEl) refs.emptyEl = Ui.el(doc, 'div', 'lt-empty', tr('empty.active'));
-        else setTextIfChanged(refs.emptyEl, tr('empty.active'));
-        desiredChildren.push(refs.emptyEl);
-      } else {
+      if (activeResult.visibleItems.length > 0) {
         for (const item of activeResult.visibleItems) {
           const ctx = {
             scope: item.projectId ? 'projects' : 'conversations',
@@ -2898,20 +3050,113 @@
         }
       }
 
-      const prevActiveRects = captureActiveSortSnapshot(refs.body);
-      clearSortSnapshotAnimStates(prevActiveRects);
+      // 若某条正在退场的会话重新进入活跃区，立即清除其退场替身
+      if (Array.isArray(refs.exitingItems) && refs.exitingItems.length > 0) {
+        refs.exitingItems = refs.exitingItems.filter((ex) => {
+          if (nextConvRows.has(ex.cid)) {
+            if (ex.timer) clearTimeout(ex.timer);
+            ex.el?.remove?.();
+            return false;
+          }
+          return true;
+        });
+      }
+
+      // 收集本帧移出活跃会话区的行，生成与活跃上浮同源的物理下倾退场动效；多项移出时从下到上依次播放
+      const newlyExiting = [];
+      if (activeZoneInitialized && !justExpanded && canPlaySortAnimation()) {
+        const oldChildren = Array.from(refs.body.children || []);
+        let visualIdx = 0;
+        for (const ch of oldChildren) {
+          if (!ch || ch.getAttribute?.('data-lt-kind') !== 'conv' || ch.getAttribute?.('data-lt-exiting') === '1') {
+            continue;
+          }
+          const cid = ch.getAttribute('data-lt-id');
+          if (cid && !nextConvRows.has(cid)) {
+            const rect = readElementRect(ch);
+            newlyExiting.push({
+              cid,
+              row: ch,
+              insertIndex: visualIdx,
+              height: rect?.height > 0 ? Math.round(rect.height) : 28,
+            });
+          }
+          visualIdx += 1;
+        }
+      }
+
+      if (newlyExiting.length > 0) {
+        const total = newlyExiting.length;
+        const isBatch = total > 1;
+        const stepMs = isBatch ? Math.min(42, Math.floor(180 / (total - 1))) : 0;
+        const exitDurMs = isBatch ? 280 : 380;
+        const exitCls = isBatch ? 'lt-sort-float-exit-batch' : 'lt-sort-float-exit';
+        for (let i = 0; i < total; i++) {
+          const item = newlyExiting[i];
+          const reverseIdx = total - 1 - i; // 从最底部 (0ms) 到最顶部依次播放
+          const delayMs = reverseIdx * stepMs;
+          const ghost = cloneActiveRowForExit(item.row, item.cid, exitCls);
+          if (!ghost) continue;
+          if (ghost.style) {
+            const setVar = (k, v) => {
+              if (typeof ghost.style.setProperty === 'function') ghost.style.setProperty(k, v);
+              else ghost.style[k] = v;
+            };
+            setVar('--lt-exit-delay', `${delayMs}ms`);
+            setVar('--lt-exit-dur', `${exitDurMs}ms`);
+            setVar('--lt-exit-h', `${item.height}px`);
+            if (!isBatch) setVar('--lt-float-tilt', '1.8deg');
+          }
+          const exRecord = { cid: item.cid, el: ghost, insertIndex: item.insertIndex, timer: 0 };
+          const timer = setTimeout(() => {
+            exRecord.timer = 0;
+            ghost.remove?.();
+            if (activeRefs && Array.isArray(activeRefs.exitingItems)) {
+              activeRefs.exitingItems = activeRefs.exitingItems.filter((x) => x !== exRecord);
+              if (
+                !destroyed &&
+                activeRefs.convRows.size === 0 &&
+                activeRefs.exitingItems.length === 0 &&
+                !settings.activeConversations.collapsed
+              ) {
+                const emptyNode = ensureActiveEmptyEl(activeRefs, { reveal: true });
+                syncChildOrder(activeRefs.body, [emptyNode]);
+              }
+            }
+          }, delayMs + exitDurMs + 40);
+          timer?.unref?.();
+          exRecord.timer = timer;
+          refs.exitingItems.push(exRecord);
+        }
+      }
+
+      // 将仍在播放退场动效的替身按原位嵌入渲染列表，退场完全结束前保持最小高度不插队
+      const mergedChildren = [...desiredChildren];
+      if (Array.isArray(refs.exitingItems) && refs.exitingItems.length > 0) {
+        const sortedExiting = [...refs.exitingItems].sort((a, b) => a.insertIndex - b.insertIndex);
+        for (const ex of sortedExiting) {
+          const targetIdx = Math.max(0, Math.min(mergedChildren.length, ex.insertIndex));
+          mergedChildren.splice(targetIdx, 0, ex.el);
+        }
+      } else if (activeResult.visibleItems.length === 0) {
+        const emptyNode = ensureActiveEmptyEl(refs, { reveal: orderChanged && prevWasNonEmpty && activeZoneInitialized });
+        mergedChildren.push(emptyNode);
+      }
 
       for (const [cid, row] of refs.convRows.entries()) {
         if (!nextConvRows.has(cid) && io) io.unobserve?.(row);
       }
       refs.convRows = nextConvRows;
-      syncChildOrder(refs.body, desiredChildren);
+      syncChildOrder(refs.body, mergedChildren);
 
-      const nextActiveRects = captureActiveSortSnapshot(refs.body);
-      applySortFloatAnimations(prevActiveRects, nextActiveRects, {
-        enterParentKeys: new Set(['active']),
-        allowEnter: activeZoneInitialized && !justExpanded,
-      });
+      if (orderChanged) {
+        const nextActiveRects = captureActiveSortSnapshot(refs.body);
+        applySortFloatAnimations(prevActiveRects, nextActiveRects, {
+          enterParentKeys: new Set(['active']),
+          allowEnter: activeZoneInitialized && !justExpanded,
+        });
+        refs.lastOrderSig = nextOrderSig;
+      }
       activeZoneInitialized = true;
     }
 
@@ -4204,6 +4449,7 @@
       destroyed = true;
       if (renderRaf) win.cancelAnimationFrame?.(renderRaf);
       cancelPendingScrollRestore();
+      clearActiveExitingItems(activeRefs);
       if (typeof cancelPendingLocateWait === 'function') {
         cancelPendingLocateWait();
         cancelPendingLocateWait = null;

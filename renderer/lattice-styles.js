@@ -153,7 +153,8 @@
 [data-lattice-spacing="native"] .lt-row-space .lt-row-btn,
 [data-lattice-spacing="native"] .lt-row-project .lt-row-btn,
 [data-lattice-spacing="native"] .lt-row-topic .lt-row-btn,
-[data-lattice-spacing="native"] .lt-row-conv .lt-row-btn {
+[data-lattice-spacing="native"] .lt-row-conv .lt-row-btn,
+[data-lattice-spacing="native"] .lt-row-conv-exit .lt-row-btn {
   font-size: inherit;
   font-weight: inherit;
 }
@@ -229,6 +230,67 @@
 }
 .lt-active-root .lt-section-body {
   margin-top: 2px;
+}
+.lt-active-root .lt-section-body:not([hidden]) {
+  min-height: var(--lt-row-h, 28px);
+}
+.lt-active-root .lt-empty {
+  display: flex;
+  align-items: center;
+  min-height: var(--lt-row-h, 28px);
+  padding: 0 10px;
+  font-style: normal;
+  opacity: 1;
+}
+.lt-active-root .lt-empty-dia-text {
+  display: inline-block;
+  font-size: 11.5px;
+  font-weight: 500;
+  color: color-mix(in srgb, var(--lt-fg-muted) 78%, transparent);
+}
+.lt-active-root .lt-empty-dia-text.is-revealing {
+  background-image: linear-gradient(
+    90deg,
+    color-mix(in srgb, var(--lt-fg-muted) 78%, transparent) 0%,
+    color-mix(in srgb, var(--lt-fg-muted) 78%, transparent) 30%,
+    var(--lt-shine-c1) 41%,
+    var(--lt-shine-blue) 47%,
+    var(--lt-shine-indigo) 53%,
+    var(--lt-shine-violet) 59%,
+    var(--lt-shine-magenta) 64%,
+    transparent 72%,
+    transparent 100%
+  );
+  background-size: 320% 100%;
+  background-position: 100% 0;
+  background-repeat: no-repeat;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  -webkit-text-fill-color: transparent;
+  animation: lt-dia-text-reveal 920ms cubic-bezier(0.22, 0.85, 0.36, 1) 1 forwards;
+}
+@keyframes lt-dia-text-reveal {
+  0% {
+    background-position: 100% 0;
+  }
+  100% {
+    background-position: 0% 0;
+  }
+}
+.lt-active-root .lt-active-clear-btn {
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 110ms ease, background-color 110ms ease, color 110ms ease;
+}
+.lt-active-root .lt-active-clear-btn[hidden],
+.lt-icon-btn[hidden] {
+  display: none !important;
+}
+.lt-active-root .lt-section-head:hover .lt-active-clear-btn,
+.lt-active-root .lt-section-head:focus-within .lt-active-clear-btn {
+  opacity: 1;
+  pointer-events: auto;
 }
 
 .lt-root {
@@ -459,10 +521,10 @@
     lt-sort-shift var(--lt-float-dur, 420ms) cubic-bezier(0.22, 1.08, 0.36, 1) both,
     lt-sort-tilt-down var(--lt-float-dur, 420ms) cubic-bezier(0.25, 0.85, 0.35, 1) both;
 }
-.lt-section:has(.lt-sort-float-up, .lt-sort-float-enter),
-.lt-node:has(.lt-sort-float-up, .lt-sort-float-enter),
-.lt-children:has(.lt-sort-float-up, .lt-sort-float-enter),
-.lt-active-root:has(.lt-sort-float-up, .lt-sort-float-enter) {
+.lt-section:has(.lt-sort-float-up, .lt-sort-float-enter, .lt-sort-float-exit, .lt-sort-float-exit-batch),
+.lt-node:has(.lt-sort-float-up, .lt-sort-float-enter, .lt-sort-float-exit, .lt-sort-float-exit-batch),
+.lt-children:has(.lt-sort-float-up, .lt-sort-float-enter, .lt-sort-float-exit, .lt-sort-float-exit-batch),
+.lt-active-root:has(.lt-sort-float-up, .lt-sort-float-enter, .lt-sort-float-exit, .lt-sort-float-exit-batch) {
   position: relative;
   z-index: 20;
 }
@@ -517,6 +579,47 @@
     lt-sort-float-fade var(--lt-float-dur, 480ms) ease-out both,
     lt-sort-float-glow var(--lt-float-dur, 480ms) ease-out both,
     lt-sort-float-surface var(--lt-float-dur, 480ms) ease-out both;
+}
+/* 活跃会话移出动效：轻抽离后顺势向下掉落渐隐 + 平滑高度收起，支持从下到上错峰延迟 */
+.lt-sort-float-exit {
+  position: relative;
+  z-index: 26;
+  pointer-events: none;
+  transform-origin: left center;
+  overflow: visible;
+  will-change: translate, rotate, scale, opacity, height, min-height;
+  animation:
+    lt-sort-float-exit var(--lt-exit-dur, 380ms) cubic-bezier(0.32, 0.06, 0.68, 0.96) var(--lt-exit-delay, 0ms) both,
+    lt-sort-tilt-exit var(--lt-exit-dur, 380ms) cubic-bezier(0.28, 0.12, 0.55, 1) var(--lt-exit-delay, 0ms) both,
+    lt-sort-exit-fade var(--lt-exit-dur, 380ms) ease-in var(--lt-exit-delay, 0ms) both,
+    lt-sort-float-glow var(--lt-exit-dur, 380ms) ease-out var(--lt-exit-delay, 0ms) both,
+    lt-sort-exit-collapse var(--lt-exit-dur, 380ms) cubic-bezier(0.22, 1, 0.36, 1) var(--lt-exit-delay, 0ms) both;
+}
+.lt-row.lt-sort-float-exit:not([data-selected="1"]) {
+  animation:
+    lt-sort-float-exit var(--lt-exit-dur, 380ms) cubic-bezier(0.32, 0.06, 0.68, 0.96) var(--lt-exit-delay, 0ms) both,
+    lt-sort-tilt-exit var(--lt-exit-dur, 380ms) cubic-bezier(0.28, 0.12, 0.55, 1) var(--lt-exit-delay, 0ms) both,
+    lt-sort-exit-fade var(--lt-exit-dur, 380ms) ease-in var(--lt-exit-delay, 0ms) both,
+    lt-sort-float-glow var(--lt-exit-dur, 380ms) ease-out var(--lt-exit-delay, 0ms) both,
+    lt-sort-float-surface var(--lt-exit-dur, 380ms) ease-out var(--lt-exit-delay, 0ms) both,
+    lt-sort-exit-collapse var(--lt-exit-dur, 380ms) cubic-bezier(0.22, 1, 0.36, 1) var(--lt-exit-delay, 0ms) both;
+}
+.lt-sort-float-exit .lt-row-actions,
+.lt-sort-float-exit-batch .lt-row-actions {
+  display: none !important;
+}
+/* 活跃会话批量清空动效（方案 1）：无旋转、纯垂直向下滑落收拢，从下到上紧凑错峰 */
+.lt-sort-float-exit-batch {
+  position: relative;
+  z-index: 26;
+  pointer-events: none;
+  transform-origin: center top;
+  overflow: visible;
+  will-change: translate, scale, opacity, height, min-height;
+  animation:
+    lt-sort-float-exit-batch var(--lt-exit-dur, 280ms) cubic-bezier(0.32, 0.08, 0.66, 0.96) var(--lt-exit-delay, 0ms) both,
+    lt-sort-exit-fade var(--lt-exit-dur, 280ms) ease-in var(--lt-exit-delay, 0ms) both,
+    lt-sort-exit-collapse var(--lt-exit-dur, 280ms) cubic-bezier(0.22, 1, 0.36, 1) var(--lt-exit-delay, 0ms) both;
 }
 @keyframes lt-sort-float-up {
   0% {
@@ -617,6 +720,62 @@
     opacity: 1;
   }
 }
+@keyframes lt-sort-float-exit {
+  0% {
+    translate: 0 0;
+    scale: 1;
+  }
+  20% {
+    translate: 4px 1px;
+    scale: 1.004;
+  }
+  100% {
+    translate: 7px 28px;
+    scale: 0.985;
+  }
+}
+@keyframes lt-sort-float-exit-batch {
+  0% {
+    translate: 0 0;
+    scale: 1;
+  }
+  100% {
+    translate: 0 14px;
+    scale: 0.97;
+  }
+}
+@keyframes lt-sort-tilt-exit {
+  0% {
+    rotate: 0deg;
+  }
+  26% {
+    rotate: var(--lt-float-tilt, 1.8deg);
+  }
+  100% {
+    rotate: calc(var(--lt-float-tilt, 1.8deg) * 1.65);
+  }
+}
+@keyframes lt-sort-exit-fade {
+  0% {
+    opacity: 1;
+  }
+  24% {
+    opacity: 0.94;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+@keyframes lt-sort-exit-collapse {
+  0%, 48% {
+    height: var(--lt-exit-h, 28px);
+    min-height: var(--lt-exit-h, 28px);
+  }
+  100% {
+    height: 0px;
+    min-height: 0px;
+  }
+}
 
 .lt-row-btn {
   appearance: none;
@@ -672,7 +831,8 @@
   font-weight: 500;
   font-size: 12.5px;
 }
-.lt-row-conv .lt-row-btn {
+.lt-row-conv .lt-row-btn,
+.lt-row-conv-exit .lt-row-btn {
   font-weight: 400;
   font-size: 12.5px;
 }
@@ -882,6 +1042,13 @@
 .lt-row[data-graph-active="1"] .lt-row-meta {
   opacity: 0;
 }
+.lt-row[data-no-actions="1"] .lt-row-actions {
+  display: none;
+}
+.lt-row[data-no-actions="1"]:hover .lt-row-meta,
+.lt-row[data-no-actions="1"]:has(:focus-visible) .lt-row-meta {
+  opacity: 1;
+}
 .lt-row[data-editing="1"] .lt-row-btn,
 .lt-row[data-editing="1"] .lt-row-actions {
   display: none;
@@ -1084,7 +1251,10 @@ html[data-lattice-motion-paused="1"] .lt-glow-dot::after,
 html[data-lattice-motion-paused="1"] .lt-sort-float-up,
 html[data-lattice-motion-paused="1"] .lt-node.lt-sort-float-up > .lt-row,
 html[data-lattice-motion-paused="1"] .lt-sort-shift,
-html[data-lattice-motion-paused="1"] .lt-sort-float-enter {
+html[data-lattice-motion-paused="1"] .lt-sort-float-enter,
+html[data-lattice-motion-paused="1"] .lt-sort-float-exit,
+html[data-lattice-motion-paused="1"] .lt-sort-float-exit-batch,
+html[data-lattice-motion-paused="1"] .lt-empty-dia-text.is-revealing {
   animation: none !important;
 }
 @media (prefers-reduced-motion: reduce) {
@@ -1099,8 +1269,16 @@ html[data-lattice-motion-paused="1"] .lt-sort-float-enter {
   .lt-sort-float-up,
   .lt-node.lt-sort-float-up > .lt-row,
   .lt-sort-shift,
-  .lt-sort-float-enter {
+  .lt-sort-float-enter,
+  .lt-sort-float-exit,
+  .lt-sort-float-exit-batch,
+  .lt-empty-dia-text.is-revealing {
     animation: none !important;
+  }
+  .lt-active-root .lt-empty-dia-text.is-revealing {
+    background: none !important;
+    color: color-mix(in srgb, var(--lt-fg-muted) 78%, transparent) !important;
+    -webkit-text-fill-color: currentColor !important;
   }
   .lt-chev, .lt-row, .lt-row-actions, .lt-icon-btn {
     transition: none !important;

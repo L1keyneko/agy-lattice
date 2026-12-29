@@ -3906,5 +3906,122 @@ test('Active sessions persist via syncActivePool and survive cold-start empty ca
   assert.ok(mods.styles.LATTICE_CSS.includes('scroll-margin-bottom: 48px;'));
   assert.ok(mods.styles.LATTICE_CSS.includes('@keyframes lt-locate-sweep-flow'));
 
+  // 5. 活跃会话移出规则：活跃态（运行中/未读/错误）隐藏移出图标且不可移出；活跃区不显示更多操作按钮；不活跃项显示移出图标且移出不影响原会话
+  const activeNewRow = activeRoot.querySelector('.lt-row-conv[data-lt-id="c-new"]');
+  const activeNewActionBtns = activeNewRow?.querySelector('.lt-row-actions')?.querySelectorAll('button') || [];
+  assert.equal(activeNewActionBtns.length, 1, 'active session row should not render more-options button');
+  const activeNewRemoveBtn = activeNewActionBtns[0];
+  assert.equal(activeNewRemoveBtn?.getAttribute('aria-label'), '移出活跃');
+  assert.equal(activeNewRemoveBtn?.getAttribute('hidden'), '', 'running active conversation must hide remove button');
+  assert.equal(activeNewRow?.getAttribute('data-no-actions'), '1');
+  // 即使代码直接触发点击也不允许移出活跃态会话
+  activeNewRemoveBtn.click();
+  client.render();
+  assert.deepEqual(
+    activeRoot.querySelectorAll('.lt-row-conv').map((r) => r.getAttribute('data-lt-id')),
+    ['c-new', 'c-prev'],
+    'active conversation must not be removable'
+  );
+
+  // 不活跃项 c-prev 显示移出图标
+  const activePrevRow = activeRoot.querySelector('.lt-row-conv[data-lt-id="c-prev"]');
+  const activePrevRemoveBtn = activePrevRow?.querySelector('.lt-row-actions')?.querySelector('button');
+  assert.equal(activePrevRemoveBtn?.getAttribute('hidden'), null, 'inactive settled conversation should show remove button');
+  assert.equal(activePrevRow?.getAttribute('data-no-actions'), null);
+
+  // 6. 清空按钮规则：仅移出不活跃会话，保留活跃会话；无可移出项时隐藏；strict_remove 模式下始终屏蔽
+  const clearBtn = activeRoot.querySelector('.lt-active-clear-btn');
+  assert.ok(clearBtn, 'active header should have clear-all button');
+  assert.equal(clearBtn.getAttribute('aria-label'), '清空活跃');
+  assert.equal(clearBtn.getAttribute('hidden'), null, 'clear-all should be available when inactive items exist in recent_pool');
+  clearBtn.click();
+  client.render();
+  assert.deepEqual(
+    activeRoot.querySelectorAll('.lt-row-conv').map((r) => r.getAttribute('data-lt-id')),
+    ['c-new'],
+    'clear-all must only remove inactive items and keep active conversations'
+  );
+  assert.equal(clearBtn.getAttribute('hidden'), '', 'clear-all button must hide when no removable inactive items remain');
+  assert.ok(
+    doc.getElementById('agy-lattice-root')?.querySelector('.lt-row-conv[data-lt-id="c-prev"]'),
+    'removing from active zone must not affect original conversations in main list'
+  );
+
+  // 切换为即时活跃模式（strict_remove）：即使存在不活跃项也屏蔽清空按钮
+  client.applySync({
+    settings: { locale: 'zh-CN', activeConversations: { enabled: true, mode: 'strict_remove', maxItems: 5 } },
+  });
+  client.render();
+  assert.equal(clearBtn.getAttribute('hidden'), '', 'clear-all button must stay hidden in strict_remove mode');
+  assert.ok(mods.styles.LATTICE_CSS.includes('.lt-active-root .lt-section-head:hover .lt-active-clear-btn'));
+
+  // 7. 切回近期活跃模式并放入 3 条不活跃会话：清空时生成退场替身并按从下到上依次递增 --lt-exit-delay
+  summaries['c-old-1'] = { title: 'Old 1', projectId: 'p1', status: 'CASCADE_RUN_STATUS_IDLE', lastModifiedTime: now - 3000 };
+  summaries['c-old-2'] = { title: 'Old 2', projectId: 'p1', status: 'CASCADE_RUN_STATUS_IDLE', lastModifiedTime: now - 2000 };
+  summaries['c-old-3'] = { title: 'Old 3', projectId: 'p1', status: 'CASCADE_RUN_STATUS_IDLE', lastModifiedTime: now - 1000 };
+  client.applySync({
+    settings: { locale: 'zh-CN', activeConversations: { enabled: true, mode: 'recent_pool', maxItems: 5 } },
+    state: {
+      revision: 99,
+      activePool: [
+        { cascadeId: 'c-new', enteredAt: 1000, settledAt: 0, isSettledRead: false },
+        { cascadeId: 'c-old-3', enteredAt: 900, settledAt: 3000, isSettledRead: true },
+        { cascadeId: 'c-old-2', enteredAt: 800, settledAt: 2000, isSettledRead: true },
+        { cascadeId: 'c-old-1', enteredAt: 700, settledAt: 1000, isSettledRead: true },
+      ],
+    },
+  });
+  client.render();
+  assert.deepEqual(
+    activeRoot.querySelectorAll('.lt-row-conv').map((r) => r.getAttribute('data-lt-id')),
+    ['c-new', 'c-old-3', 'c-old-2', 'c-old-1']
+  );
+
+  clearBtn.click();
+  client.render();
+  const exitGhosts = activeRoot
+    .querySelectorAll('.lt-sort-float-exit-batch')
+    .filter((g) => String(g.getAttribute('data-lt-exit-id') || '').startsWith('c-old-'));
+  assert.equal(exitGhosts.length, 3, 'all 3 inactive rows should play batch vertical exit animation');
+  assert.deepEqual(
+    exitGhosts.map((g) => g.getAttribute('data-lt-exit-id')),
+    ['c-old-3', 'c-old-2', 'c-old-1']
+  );
+  const delays = exitGhosts.map((g) => parseInt(String(g.style['--lt-exit-delay'] || '0'), 10));
+  assert.ok(delays[2] === 0 && delays[1] > delays[2] && delays[0] > delays[1], 'clear-all exit delays must stagger from bottom to top');
+  assert.equal(exitGhosts[0].style['--lt-float-tilt'], undefined, 'batch exit should drop vertically without tilt');
+  assert.ok(mods.styles.LATTICE_CSS.includes('@keyframes lt-sort-float-exit'));
+  assert.ok(mods.styles.LATTICE_CSS.includes('@keyframes lt-sort-float-exit-batch'));
+  assert.ok(mods.styles.LATTICE_CSS.includes('@keyframes lt-dia-text-reveal'));
+  assert.ok(mods.styles.LATTICE_CSS.includes('.lt-active-root .lt-section-body:not([hidden])'));
+
+  // 8. 标记未读进入活跃区后触发 lt-sort-float-enter，紧接着的同序重绘（如 syncActivePool 回流）绝不能打断入场动效
+  summaries['c-unread-enter'] = {
+    title: 'Newly Unread Chat',
+    projectId: 'p1',
+    status: 'CASCADE_RUN_STATUS_IDLE',
+    annotations: { markedAsUnread: true },
+    lastModifiedTime: now + 5000,
+  };
+  const origCreateEl = doc.createElement.bind(doc);
+  doc.createElement = (tag) => {
+    const node = origCreateEl(tag);
+    node.getBoundingClientRect = () => ({ top: 40, bottom: 68, height: 28, left: 0, right: 240, width: 240 });
+    return node;
+  };
+  client.render();
+  doc.createElement = origCreateEl;
+  const enteredRow = activeRoot.querySelector('.lt-row-conv[data-lt-id="c-unread-enter"]');
+  assert.ok(
+    String(enteredRow?.className || '').includes('lt-sort-float-enter'),
+    'marking conversation unread into active zone must trigger lt-sort-float-enter'
+  );
+  // 模拟紧接着 10ms 后 sidecar applySync 回流重绘：入场动效不得被误杀
+  client.render();
+  assert.ok(
+    String(enteredRow?.className || '').includes('lt-sort-float-enter'),
+    'subsequent same-order render must not cancel in-progress lt-sort-float-enter animation'
+  );
+
   client.teardown();
 });
