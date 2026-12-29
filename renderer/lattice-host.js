@@ -1332,10 +1332,52 @@
       return runClient(() => client.updateConversationAnnotations(cid, ann, true));
     }
 
+    function waitNavigationSettled(navResult, timeoutMs = 150) {
+      if (!navResult || typeof navResult.then !== 'function') {
+        return new Promise((resolve) => {
+          const t = setTimeout(resolve, 0);
+          t?.unref?.();
+        });
+      }
+      return new Promise((resolve) => {
+        let done = false;
+        const finish = () => {
+          if (done) return;
+          done = true;
+          clearTimeout(timer);
+          resolve();
+        };
+        const timer = setTimeout(finish, timeoutMs);
+        timer?.unref?.();
+        Promise.resolve(navResult).then(finish, finish);
+      });
+    }
+
     function navHomeIfActive(cid) {
       if (getActiveCascadeId() === cid) {
         navigateViaHost([{ to: '/' }], '/');
       }
+    }
+
+    async function navHomeIfActiveAsync(cid) {
+      if (getActiveCascadeId() !== cid) return false;
+      probe();
+      let navResult;
+      let navigated = false;
+      if (isFn(router?.navigate)) {
+        const res = safe(() => router.navigate({ to: '/' }));
+        if (res !== undefined) {
+          navResult = res;
+          navigated = true;
+        }
+      }
+      if (!navigated) {
+        navigated = navigateViaHost([{ to: '/' }], '/');
+      }
+      if (navigated) {
+        await waitNavigationSettled(navResult);
+      }
+      return navigated;
     }
 
     async function archiveConversation(cid) {
@@ -1764,8 +1806,19 @@
     async function deleteConversation(cid) {
       probe();
       if (!cid || !isFn(client?.deleteCascadeTrajectory)) return { ok: false };
+      // 若待删会话正处于当前视图，先切离 /c/<cid> 并等待路由切换完成再删数据，
+      // 避免宿主当前视图在轨迹数据被删瞬间触发「对话不可用 / 无法加载对话，因为未找到其数据」提示。
+      await navHomeIfActiveAsync(cid);
       const r = await runClient(() => client.deleteCascadeTrajectory(cid));
-      if (r.ok) navHomeIfActive(cid);
+      if (r.ok) {
+        optimisticTitles.delete(cid);
+        prevRunningByCid.delete(cid);
+        runningSinceByCid.delete(cid);
+        localCompletedUnreadByCid.delete(cid);
+        localReadAtByCid.delete(cid);
+        localUnreadOverrideByCid.delete(cid);
+        navHomeIfActive(cid);
+      }
       return r;
     }
 

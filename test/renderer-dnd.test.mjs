@@ -4191,3 +4191,65 @@ test('Active sessions persist via syncActivePool and survive cold-start empty ca
 
   client.teardown();
 });
+
+test('deleteConversation navigates away from active conversation before deleting trajectory data', async () => {
+  const { doc } = createMiniDom();
+  let pathname = '/c/c-active-del';
+  const events = [];
+
+  const win = {
+    document: doc,
+    location: {
+      get pathname() {
+        return pathname;
+      },
+    },
+    addEventListener: () => {},
+    removeEventListener: () => {},
+    setTimeout,
+    clearTimeout,
+  };
+
+  const mockRouter = {
+    navigate: (arg) => {
+      events.push(`nav:${arg?.to || ''}`);
+      return new Promise((resolve) => {
+        setTimeout(() => {
+          if (arg?.to === '/') pathname = '/';
+          events.push('nav:settled');
+          resolve();
+        }, 10);
+      });
+    },
+  };
+
+  const mockClient = {
+    updateConversationAnnotations: async () => {},
+    deleteCascadeTrajectory: async (cid) => {
+      events.push(`delete:${cid}@${pathname}`);
+    },
+  };
+
+  const host = mods.host.createHostBridge({
+    win,
+    doc,
+    hostStore: { getState: () => ({ trajectorySummaries: { summaries: {} } }), subscribe: () => () => {} },
+    hostClient: mockClient,
+    hostRouter: mockRouter,
+  });
+
+  // 1. 删除当前打开的会话：必须先 navigate('/') 并等路由落定，再 deleteCascadeTrajectory
+  const r1 = await host.deleteConversation('c-active-del');
+  assert.equal(r1.ok, true);
+  assert.deepEqual(events, ['nav:/', 'nav:settled', 'delete:c-active-del@/']);
+
+  // 2. 删除非当前打开的会话：不触发额外导航，直接删除
+  events.length = 0;
+  pathname = '/c/c-other';
+  const r2 = await host.deleteConversation('c-inactive-del');
+  assert.equal(r2.ok, true);
+  assert.deepEqual(events, ['delete:c-inactive-del@/c/c-other']);
+  assert.equal(pathname, '/c/c-other');
+
+  host.dispose();
+});
