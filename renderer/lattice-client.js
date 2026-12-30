@@ -28,6 +28,7 @@
     const STYLE_ID = 'agy-lattice-style';
     const ROOT_ID = boot.rootId || 'agy-lattice-root';
     const ACTIVE_ROOT_ID = 'agy-lattice-active-root';
+    const OFFSCREEN_LAYER_ID = 'agy-lattice-offscreen-layer';
     const NEW_CONV_TOPIC_ID = 'agy-lattice-new-conv-topic';
 
     function toPersistedActivePoolEntries(pool) {
@@ -97,6 +98,8 @@
     let lastSidebarEl = null;
     let sidebarMo = null;
     let observedSidebarEl = null;
+    let offscreenState = null;
+    let offscreenRaf = 0;
     let currentCatalog = { projects: [], conversations: [], allConvIds: [], archivedConvIds: [], fromHostCatalog: false };
     let currentViewModel = null;
 
@@ -481,6 +484,7 @@
       }
       doc.getElementById(ROOT_ID)?.remove();
       doc.getElementById(ACTIVE_ROOT_ID)?.remove();
+      teardownOffscreenHints();
       removeNewConvTopicBadge();
       lastMainStructSig = '';
       activeZoneInitialized = false;
@@ -2114,8 +2118,17 @@
       const nextHeat = nextHasRunning ? computeRunningHeat(indicator?.runningSince) : 0;
       const nextRingTone = nextStatus === 'error_or_waiting' ? 'alert' : 'running';
       const needsRing = nextHasRunning || nextStatus === 'error_or_waiting';
+      const nextDetailStatus =
+        nextStatus === 'error_or_waiting'
+          ? indicator?.subtype === 'error'
+            ? 'error'
+            : 'waiting'
+          : nextStatus !== 'idle'
+            ? nextStatus
+            : '';
       const prev = rowEl.__ltIndicator || { status: 'idle', subtype: '', ringEl: null, dotEl: null };
       if (prev.status === nextStatus && prev.subtype === nextSubtype) {
+        setAttrIfChanged(rowEl, 'data-lt-indicator-status', nextDetailStatus || null);
         if (needsRing && prev.ringEl) {
           Ui.updateShineRing?.(prev.ringEl, { seedKey: resolvedSeed, heat: nextHeat, tone: nextRingTone });
         }
@@ -2223,6 +2236,7 @@
         rowEl.removeAttribute('data-lattice-offscreen');
       }
       setAttrIfChanged(rowEl, 'data-lt-has-dot', next.dotEl ? '1' : null);
+      setAttrIfChanged(rowEl, 'data-lt-indicator-status', nextDetailStatus || null);
       rowEl.__ltIndicator = next;
     }
 
@@ -3695,6 +3709,529 @@
       maxTimer?.unref?.();
     }
 
+    // === 列表外活跃会话提示（方案一：边缘极光溢光 + 悬浮玻璃方向胶囊） ===
+    // 优先级：错误(4) > 待确认(3) > 未读(2) > 工作中(1)
+    const OFFSCREEN_STATUS_RANK = { error: 4, waiting: 3, unread: 2, running: 1 };
+
+    function ensureOffscreenLayer() {
+      if (offscreenState && isNodeConnected(offscreenState.layerEl)) {
+        return offscreenState;
+      }
+      doc.getElementById(OFFSCREEN_LAYER_ID)?.remove();
+      const buildEdge = (dir) => {
+        const isTop = dir === 'top';
+        const arrowEl = Ui.el(doc, 'span', 'lt-offscreen-arrow', null, { 'aria-hidden': 'true' }, [
+          Ui.makeIcon(doc, 'chevronRight', 13),
+        ]);
+        const ringRotorEl = Ui.el(doc, 'span', 'lt-offscreen-ring-rotor', null, { 'aria-hidden': 'true' });
+        const ringShellEl = Ui.el(doc, 'span', 'lt-offscreen-ring-shell', null, { 'aria-hidden': 'true' }, [
+          ringRotorEl,
+        ]);
+        const ringGlowEl = Ui.el(doc, 'span', 'lt-offscreen-ring-glow', null, { 'aria-hidden': 'true' });
+        const ringEl = Ui.el(doc, 'span', 'lt-offscreen-ring', null, { 'aria-hidden': 'true' }, [
+          ringGlowEl,
+          ringShellEl,
+        ]);
+        const dotEl = Ui.el(doc, 'span', 'lt-offscreen-dot', null, { 'aria-hidden': 'true' });
+        const indicatorEl = Ui.el(
+          doc,
+          'span',
+          'lt-offscreen-indicator',
+          null,
+          { 'aria-hidden': 'true', 'data-kind': 'dot' },
+          [ringEl, dotEl]
+        );
+        const textEl = Ui.el(doc, 'span', 'lt-offscreen-text', '');
+        const pillEl = Ui.el(
+          doc,
+          'button',
+          'lt-offscreen-pill',
+          null,
+          {
+            type: 'button',
+            'aria-label': tr(isTop ? 'offscreen.jumpUp' : 'offscreen.jumpDown'),
+          },
+          [arrowEl, indicatorEl, textEl]
+        );
+        const edgeEl = Ui.el(
+          doc,
+          'div',
+          `lt-offscreen-edge ${isTop ? 'is-top' : 'is-bottom'}`,
+          null,
+          { 'data-visible': '0', 'data-tone': 'unread' },
+          [pillEl]
+        );
+        const edgeRef = {
+          dir,
+          edgeEl,
+          pillEl,
+          indicatorEl,
+          ringEl,
+          dotEl,
+          textEl,
+          targetRow: null,
+          prevCount: 0,
+          prevRank: 0,
+          prevTone: '',
+          prevKind: '',
+          pulseTimer: 0,
+        };
+        pillEl.addEventListener('click', (e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          const target = edgeRef.targetRow;
+          if (!isNodeConnected(target)) {
+            updateOffscreenHintsNow();
+            return;
+          }
+          const scrollInfo = scrollRowIntoSafeView(target);
+          runAfterScrollSettled(scrollInfo, () => {
+            if (destroyed) return;
+            if (isNodeConnected(target)) triggerLocateSweep(target);
+            scheduleOffscreenHintUpdate();
+          });
+        });
+        return edgeRef;
+      };
+
+      const topEdge = buildEdge('top');
+      const bottomEdge = buildEdge('bottom');
+      const layerEl = Ui.markOwned(
+        Ui.el(doc, 'div', 'lt-offscreen-layer', null, { id: OFFSCREEN_LAYER_ID, hidden: 'hidden' }, [
+          topEdge.edgeEl,
+          bottomEdge.edgeEl,
+        ])
+      );
+      (doc.body || doc.documentElement)?.appendChild?.(layerEl);
+
+      const onScrollOrResize = () => scheduleOffscreenHintUpdate();
+      const stateObj = {
+        layerEl,
+        topEdge,
+        bottomEdge,
+        scrollEl: null,
+        rootEl: null,
+        ro: null,
+        visIo: null,
+        ancestorMo: null,
+        ancestorEls: [],
+        onTransitionStart: null,
+        onTransitionEnd: null,
+        trackRaf: 0,
+        trackUntil: 0,
+        onScrollOrResize,
+      };
+      win.addEventListener?.('resize', onScrollOrResize, { passive: true });
+      offscreenState = stateObj;
+      return stateObj;
+    }
+
+    function stopOffscreenTransitionTrack(st) {
+      if (!st) return;
+      st.trackUntil = 0;
+      if (st.trackRaf && typeof win.cancelAnimationFrame === 'function') {
+        win.cancelAnimationFrame(st.trackRaf);
+        st.trackRaf = 0;
+      }
+    }
+
+    function startOffscreenTransitionTrack(st, durationMs = 420) {
+      if (!st || destroyed) return;
+      const now = Date.now();
+      st.trackUntil = Math.max(st.trackUntil || 0, now + durationMs);
+      if (typeof win.requestAnimationFrame !== 'function') {
+        updateOffscreenHintsNow();
+        return;
+      }
+      if (st.trackRaf) return;
+      const step = () => {
+        st.trackRaf = 0;
+        if (destroyed || !offscreenState) return;
+        updateOffscreenHintsNow();
+        if (Date.now() < st.trackUntil) {
+          st.trackRaf = win.requestAnimationFrame(step);
+        }
+      };
+      st.trackRaf = win.requestAnimationFrame(step);
+    }
+
+    function detachOffscreenObservers(st) {
+      if (!st) return;
+      stopOffscreenTransitionTrack(st);
+      if (offscreenRaf && typeof win.cancelAnimationFrame === 'function') {
+        win.cancelAnimationFrame(offscreenRaf);
+        offscreenRaf = 0;
+      }
+      if (st.scrollEl) {
+        st.scrollEl.removeEventListener?.('scroll', st.onScrollOrResize);
+        st.scrollEl = null;
+      }
+      if (st.ro) {
+        try {
+          st.ro.disconnect();
+        } catch {}
+        st.ro = null;
+      }
+      if (st.visIo) {
+        try {
+          st.visIo.disconnect();
+        } catch {}
+        st.visIo = null;
+      }
+      if (st.ancestorMo) {
+        try {
+          st.ancestorMo.disconnect();
+        } catch {}
+        st.ancestorMo = null;
+      }
+      if (Array.isArray(st.ancestorEls) && st.ancestorEls.length) {
+        for (const anc of st.ancestorEls) {
+          if (st.onTransitionStart) anc.removeEventListener?.('transitionstart', st.onTransitionStart);
+          if (st.onTransitionEnd) anc.removeEventListener?.('transitionend', st.onTransitionEnd);
+        }
+        st.ancestorEls = [];
+      }
+      st.onTransitionStart = null;
+      st.onTransitionEnd = null;
+      st.rootEl = null;
+    }
+
+    function teardownOffscreenHints() {
+      const st = offscreenState;
+      if (!st) {
+        doc.getElementById(OFFSCREEN_LAYER_ID)?.remove();
+        return;
+      }
+      detachOffscreenObservers(st);
+      win.removeEventListener?.('resize', st.onScrollOrResize);
+      for (const edge of [st.topEdge, st.bottomEdge]) {
+        if (edge?.pulseTimer) {
+          clearTimeout(edge.pulseTimer);
+          edge.pulseTimer = 0;
+        }
+        if (edge) edge.targetRow = null;
+      }
+      st.layerEl?.remove?.();
+      offscreenState = null;
+    }
+
+    function hideOffscreenHints() {
+      const st = offscreenState;
+      if (!st) return;
+      st.layerEl.hidden = true;
+      setAttrIfChanged(st.topEdge.edgeEl, 'data-visible', '0');
+      setAttrIfChanged(st.bottomEdge.edgeEl, 'data-visible', '0');
+      st.topEdge.targetRow = null;
+      st.bottomEdge.targetRow = null;
+      st.topEdge.prevCount = 0;
+      st.topEdge.prevRank = 0;
+      st.topEdge.prevTone = '';
+      st.topEdge.prevKind = '';
+      st.bottomEdge.prevCount = 0;
+      st.bottomEdge.prevRank = 0;
+      st.bottomEdge.prevTone = '';
+      st.bottomEdge.prevKind = '';
+    }
+
+    function bindOffscreenObservers(st, scrollEl, rootEl) {
+      if (st.scrollEl === scrollEl && st.rootEl === rootEl) return;
+      detachOffscreenObservers(st);
+      st.scrollEl = scrollEl;
+      st.rootEl = rootEl;
+      if (scrollEl) {
+        scrollEl.addEventListener?.('scroll', st.onScrollOrResize, { passive: true });
+      }
+
+      // 收集侧栏直系祖先（直到 body），用于零延迟感知侧栏折叠/展开/滑出
+      const ancestors = [];
+      let cur = scrollEl;
+      while (cur && cur !== doc.body && cur !== doc.documentElement && ancestors.length < 12) {
+        ancestors.push(cur);
+        cur = cur.parentElement || (cur.parentNode && cur.parentNode !== doc ? cur.parentNode : null);
+      }
+      st.ancestorEls = ancestors;
+
+      if (typeof win.ResizeObserver === 'function' && (scrollEl || rootEl)) {
+        try {
+          const ro = new win.ResizeObserver(() => updateOffscreenHintsNow());
+          if (scrollEl) ro.observe(scrollEl);
+          if (rootEl && rootEl !== scrollEl) ro.observe(rootEl);
+          for (const anc of ancestors) {
+            if (anc !== scrollEl && anc !== rootEl) ro.observe(anc);
+          }
+          st.ro = ro;
+        } catch {}
+      }
+
+      // 视口级 IntersectionObserver：侧栏滑出视口、display:none 或卸载时同帧立即响应
+      if (typeof win.IntersectionObserver === 'function' && scrollEl) {
+        try {
+          const visIo = new win.IntersectionObserver(
+            () => updateOffscreenHintsNow(),
+            { threshold: [0, 0.05, 0.5, 1] }
+          );
+          visIo.observe(scrollEl);
+          st.visIo = visIo;
+        } catch {}
+      }
+
+      // 直系祖先非 subtree MutationObserver + transition 监听：侧栏收起/展开动画期间逐帧同步
+      const onTransitionStart = () => {
+        updateOffscreenHintsNow();
+        startOffscreenTransitionTrack(st, 420);
+      };
+      const onTransitionEnd = () => {
+        updateOffscreenHintsNow();
+      };
+      st.onTransitionStart = onTransitionStart;
+      st.onTransitionEnd = onTransitionEnd;
+      for (const anc of ancestors) {
+        anc.addEventListener?.('transitionstart', onTransitionStart, { passive: true });
+        anc.addEventListener?.('transitionend', onTransitionEnd, { passive: true });
+      }
+      if (typeof win.MutationObserver === 'function' && ancestors.length) {
+        try {
+          const ancestorMo = new win.MutationObserver(() => {
+            updateOffscreenHintsNow();
+            startOffscreenTransitionTrack(st, 320);
+          });
+          for (const anc of ancestors) {
+            ancestorMo.observe(anc, {
+              attributes: true,
+              attributeFilter: ['style', 'class', 'hidden', 'data-state', 'aria-hidden'],
+            });
+          }
+          st.ancestorMo = ancestorMo;
+        } catch {}
+      }
+    }
+
+    function triggerOffscreenEdgePulse(edgeRef, { morph = '' } = {}) {
+      if (!edgeRef) return;
+      if (edgeRef.pulseTimer) {
+        clearTimeout(edgeRef.pulseTimer);
+        edgeRef.pulseTimer = 0;
+      }
+      edgeRef.pillEl.classList?.remove('is-pulse');
+      edgeRef.dotEl.classList?.remove('is-converging', 'is-appearing');
+      edgeRef.ringEl?.classList?.remove('is-morph-in');
+      void edgeRef.pillEl.offsetWidth;
+      edgeRef.pillEl.classList?.add('is-pulse');
+      if (morph === 'to-dot') {
+        edgeRef.dotEl.classList?.add('is-appearing');
+      } else if (morph === 'to-ring') {
+        edgeRef.ringEl?.classList?.add('is-morph-in');
+      } else if (edgeRef.indicatorEl?.getAttribute('data-kind') === 'dot') {
+        edgeRef.dotEl.classList?.add('is-converging');
+      }
+      const t = setTimeout(() => {
+        if (edgeRef.pulseTimer === t) edgeRef.pulseTimer = 0;
+        edgeRef.pillEl.classList?.remove('is-pulse');
+        edgeRef.dotEl.classList?.remove('is-converging', 'is-appearing');
+        edgeRef.ringEl?.classList?.remove('is-morph-in');
+      }, 700);
+      t?.unref?.();
+      edgeRef.pulseTimer = t;
+    }
+
+    function applyOffscreenEdgeState(edgeRef, bucket) {
+      if (!bucket || bucket.total === 0) {
+        setAttrIfChanged(edgeRef.edgeEl, 'data-visible', '0');
+        edgeRef.targetRow = null;
+        edgeRef.prevCount = 0;
+        edgeRef.prevRank = 0;
+        edgeRef.prevTone = '';
+        edgeRef.prevKind = '';
+        return;
+      }
+      let tone = 'running';
+      let displayCount = bucket.runningCount;
+      let labelKey = 'offscreen.running';
+      let indicatorKind = 'ring';
+      if (bucket.errorCount > 0) {
+        tone = 'alert';
+        displayCount = bucket.errorCount;
+        labelKey = 'offscreen.error';
+        indicatorKind = 'dot';
+      } else if (bucket.waitingCount > 0) {
+        tone = 'alert';
+        displayCount = bucket.waitingCount;
+        labelKey = 'offscreen.waiting';
+        indicatorKind = 'ring';
+      } else if (bucket.unreadCount > 0) {
+        tone = 'unread';
+        displayCount = bucket.unreadCount;
+        labelKey = 'offscreen.unread';
+        indicatorKind = 'dot';
+      }
+      const wasVisible = edgeRef.edgeEl.getAttribute('data-visible') === '1';
+      const morph =
+        wasVisible && edgeRef.prevKind && edgeRef.prevKind !== indicatorKind
+          ? indicatorKind === 'dot'
+            ? 'to-dot'
+            : 'to-ring'
+          : '';
+      const escalated = wasVisible && (bucket.total > edgeRef.prevCount || bucket.maxRank > edgeRef.prevRank);
+
+      edgeRef.targetRow = bucket.bestRow;
+      setAttrIfChanged(edgeRef.edgeEl, 'data-tone', tone);
+      setAttrIfChanged(edgeRef.indicatorEl, 'data-kind', indicatorKind);
+      setAttrIfChanged(
+        edgeRef.pillEl,
+        'aria-label',
+        tr(edgeRef.dir === 'top' ? 'offscreen.jumpUp' : 'offscreen.jumpDown')
+      );
+      setAttrIfChanged(
+        edgeRef.pillEl,
+        'title',
+        tr(edgeRef.dir === 'top' ? 'offscreen.jumpUp' : 'offscreen.jumpDown')
+      );
+      setTextIfChanged(edgeRef.textEl, tr(labelKey, { count: displayCount }));
+      setAttrIfChanged(edgeRef.edgeEl, 'data-visible', '1');
+
+      if (morph) {
+        triggerOffscreenEdgePulse(edgeRef, { morph });
+      } else if (escalated) {
+        triggerOffscreenEdgePulse(edgeRef, { morph: '' });
+      }
+      edgeRef.prevCount = bucket.total;
+      edgeRef.prevRank = bucket.maxRank;
+      edgeRef.prevTone = tone;
+      edgeRef.prevKind = indicatorKind;
+    }
+
+    function updateOffscreenHintsNow() {
+      if (destroyed) return;
+      if (settings.enabled === false || settings.activeConversations?.offscreenHint === false || !lastTakeoverActive) {
+        hideOffscreenHints();
+        return;
+      }
+      const rootEl = doc.getElementById(ROOT_ID);
+      if (!isNodeConnected(rootEl)) {
+        hideOffscreenHints();
+        return;
+      }
+      const scrollEl = findVerticalScrollContainer(rootEl);
+      if (!scrollEl || !isNodeConnected(scrollEl) || typeof scrollEl.getBoundingClientRect !== 'function') {
+        hideOffscreenHints();
+        return;
+      }
+      const cRect = scrollEl.getBoundingClientRect();
+      const vw = Number(win.innerWidth) || 0;
+      const vh = Number(win.innerHeight) || 0;
+      const visLeft = Math.max(0, cRect ? cRect.left : 0);
+      const visRight = vw > 0 ? Math.min(vw, cRect ? cRect.right : 0) : cRect ? cRect.right : 0;
+      const visTop = Math.max(0, cRect ? cRect.top : 0);
+      const visBottom = vh > 0 ? Math.min(vh, cRect ? cRect.bottom : 0) : cRect ? cRect.bottom : 0;
+      const visibleWidth = visRight - visLeft;
+      const visibleHeight = visBottom - visTop;
+      if (!cRect || cRect.width < 80 || cRect.height < 48 || visibleWidth < 80 || visibleHeight < 48) {
+        hideOffscreenHints();
+        return;
+      }
+      if (typeof win.getComputedStyle === 'function') {
+        let cur = scrollEl;
+        let depth = 0;
+        while (cur && cur !== doc.body && cur !== doc.documentElement && depth < 12) {
+          const cs = win.getComputedStyle(cur);
+          if (cs && (cs.display === 'none' || cs.visibility === 'hidden' || cs.opacity === '0')) {
+            hideOffscreenHints();
+            return;
+          }
+          cur = cur.parentElement || (cur.parentNode && cur.parentNode !== doc ? cur.parentNode : null);
+          depth += 1;
+        }
+      }
+
+      const st = ensureOffscreenLayer();
+      bindOffscreenObservers(st, scrollEl, rootEl);
+      applyThemeAttributes(st.layerEl);
+
+      const style = st.layerEl.style;
+      const leftPx = `${Math.round(cRect.left)}px`;
+      const topPx = `${Math.round(cRect.top)}px`;
+      const widthPx = `${Math.round(cRect.width)}px`;
+      const heightPx = `${Math.round(cRect.height)}px`;
+      if (style.left !== leftPx) style.left = leftPx;
+      if (style.top !== topPx) style.top = topPx;
+      if (style.width !== widthPx) style.width = widthPx;
+      if (style.height !== heightPx) style.height = heightPx;
+
+      const makeBucket = () => ({
+        total: 0,
+        errorCount: 0,
+        waitingCount: 0,
+        unreadCount: 0,
+        runningCount: 0,
+        maxRank: 0,
+        bestRow: null,
+        bestRank: 0,
+        bestDist: Infinity,
+      });
+      const above = makeBucket();
+      const below = makeBucket();
+
+      const activeEls = rootEl.querySelectorAll?.('[data-lt-indicator-status]') || [];
+      for (const el of activeEls) {
+        if (!el || typeof el.getBoundingClientRect !== 'function') continue;
+        const status = el.getAttribute('data-lt-indicator-status');
+        const rank = OFFSCREEN_STATUS_RANK[status] || 0;
+        if (!rank) continue;
+        const rRect = el.getBoundingClientRect();
+        if (!rRect || rRect.height <= 0 || rRect.width <= 0) continue;
+
+        let bucket = null;
+        let dist = Infinity;
+        if (rRect.bottom <= cRect.top + 4) {
+          bucket = above;
+          dist = cRect.top - rRect.bottom;
+        } else if (rRect.top >= cRect.bottom - 4) {
+          bucket = below;
+          dist = rRect.top - cRect.bottom;
+        }
+        if (!bucket) continue;
+
+        bucket.total += 1;
+        if (status === 'error') bucket.errorCount += 1;
+        else if (status === 'waiting') bucket.waitingCount += 1;
+        else if (status === 'unread') bucket.unreadCount += 1;
+        else if (status === 'running') bucket.runningCount += 1;
+
+        if (rank > bucket.maxRank) bucket.maxRank = rank;
+        if (rank > bucket.bestRank || (rank === bucket.bestRank && dist < bucket.bestDist)) {
+          bucket.bestRank = rank;
+          bucket.bestDist = dist;
+          bucket.bestRow = el;
+        }
+      }
+
+      const hasAny = above.total > 0 || below.total > 0;
+      st.layerEl.hidden = !hasAny;
+      applyOffscreenEdgeState(st.topEdge, above);
+      applyOffscreenEdgeState(st.bottomEdge, below);
+    }
+
+    function scheduleOffscreenHintUpdate() {
+      if (destroyed) return;
+      if (settings.enabled === false || settings.activeConversations?.offscreenHint === false || !lastTakeoverActive) {
+        if (offscreenRaf && typeof win.cancelAnimationFrame === 'function') {
+          win.cancelAnimationFrame(offscreenRaf);
+          offscreenRaf = 0;
+        }
+        hideOffscreenHints();
+        return;
+      }
+      if (typeof win.requestAnimationFrame !== 'function') {
+        updateOffscreenHintsNow();
+        return;
+      }
+      if (offscreenRaf) return;
+      offscreenRaf = win.requestAnimationFrame(() => {
+        offscreenRaf = 0;
+        updateOffscreenHintsNow();
+      });
+    }
+
     function restoreScrollSnapshot(snapshot, { skipRaf = false } = {}) {
       cancelPendingScrollRestore();
       if (!snapshot || snapshot.length === 0) return;
@@ -4074,6 +4611,7 @@
 
       syncCatalogToSidecar(false);
       syncGraphActiveRows();
+      scheduleOffscreenHintUpdate();
       if (graphDrawer && graphDrawer.isOpen()) {
         graphDrawer.setData({ state, catalog: currentCatalog, settings });
       }
@@ -4514,6 +5052,7 @@
         } catch {}
       }
       releaseTakeover(doc.querySelector(Host.SIDEBAR_SEL));
+      teardownOffscreenHints();
       host.clearNativeMenuStyleVars?.();
       Ui.setNativeIconRegistry?.(null);
       doc.getElementById(STYLE_ID)?.remove();

@@ -4253,3 +4253,219 @@ test('deleteConversation navigates away from active conversation before deleting
 
   host.dispose();
 });
+
+test('Offscreen active hints show top/bottom color-scheme pills, jump with locate sweep, and respect offscreenHint setting', async () => {
+  const { doc, sidebar } = createMiniDom();
+  // 包裹一个可垂直滚动的祖先容器
+  const scrollWrap = doc.createElement('div');
+  scrollWrap.scrollHeight = 1200;
+  scrollWrap.clientHeight = 300;
+  scrollWrap.scrollTop = 260;
+  let lastScrollTo = null;
+  scrollWrap.scrollTo = (opts) => {
+    lastScrollTo = opts;
+    if (opts && typeof opts.top === 'number') scrollWrap.scrollTop = opts.top;
+  };
+  scrollWrap.getBoundingClientRect = () => ({ left: 0, top: 100, right: 260, bottom: 400, width: 260, height: 300 });
+  const sidebarParent = sidebar.parentNode;
+  sidebar.remove();
+  scrollWrap.appendChild(sidebar);
+  sidebarParent.appendChild(scrollWrap);
+
+  const win = {
+    document: doc,
+    innerWidth: 1280,
+    innerHeight: 800,
+    location: { pathname: '/' },
+    getComputedStyle: (el) => (el === scrollWrap ? { overflowY: 'auto' } : { overflowY: 'visible' }),
+    addEventListener: () => {},
+    removeEventListener: () => {},
+    setTimeout,
+    clearTimeout,
+    setInterval: () => 1,
+    clearInterval: () => {},
+    MutationObserver: class {
+      observe() {}
+      disconnect() {}
+    },
+  };
+
+  const summaries = {
+    'c-above-alert': {
+      summary: 'Above Waiting',
+      projectId: 'p1',
+      status: 'CASCADE_RUN_STATUS_WAITING_FOR_USER',
+      lastModifiedTime: '2026-12-30T12:00:00Z',
+    },
+    'c-visible-unread': {
+      summary: 'Visible Unread',
+      projectId: 'p1',
+      lastModifiedTime: '2026-12-30T11:55:00Z',
+      annotations: { lastUserViewTime: '2026-12-30T11:00:00Z' },
+    },
+    'c-below-unread': {
+      summary: 'Below Unread',
+      projectId: 'p1',
+      lastModifiedTime: '2026-12-30T11:50:00Z',
+      annotations: { lastUserViewTime: '2026-12-30T11:00:00Z' },
+    },
+  };
+
+  const mockServices = {
+    core: {
+      projectManagementService: {
+        projectsStateProvider: {
+          getState: () => [{ id: 'p1', name: 'Workspace A', projectResources: {} }],
+        },
+      },
+    },
+  };
+
+  const hostStore = {
+    getState: () => ({
+      sidebar: { groupBy: 'projects' },
+      trajectorySummaries: { summaries },
+    }),
+    subscribe: () => () => {},
+  };
+
+  const client = mods.client.createLatticeClient({
+    win,
+    doc,
+    mods,
+    boot: {
+      initialPayload: {
+        settings: {
+          locale: 'zh-CN',
+          activeConversations: { enabled: true, offscreenHint: true, shinePalette: 'celadon' },
+        },
+        state: {},
+      },
+    },
+    hostStore,
+    hostServices: mockServices,
+    sendBridge: () => {},
+  });
+
+  client.render();
+  const rootEl = doc.getElementById('agy-lattice-root');
+  assert.ok(rootEl);
+
+  const rowAbove = rootEl.querySelector('.lt-row-conv[data-lt-id="c-above-alert"]');
+  const rowVisible = rootEl.querySelector('.lt-row-conv[data-lt-id="c-visible-unread"]');
+  const rowBelow = rootEl.querySelector('.lt-row-conv[data-lt-id="c-below-unread"]');
+  assert.ok(rowAbove && rowVisible && rowBelow);
+
+  // 模拟三行分别在滚动可视区上方、内部、下方
+  rowAbove.getBoundingClientRect = () => ({ left: 6, top: 20, right: 250, bottom: 48, width: 244, height: 28 });
+  rowVisible.getBoundingClientRect = () => ({ left: 6, top: 200, right: 250, bottom: 228, width: 244, height: 28 });
+  rowBelow.getBoundingClientRect = () => ({ left: 6, top: 460, right: 250, bottom: 488, width: 244, height: 28 });
+
+  client.render();
+
+  const layer = doc.getElementById('agy-lattice-offscreen-layer');
+  assert.ok(layer, 'offscreen hint layer should be mounted');
+  assert.equal(layer.hidden, false);
+  assert.equal(layer.getAttribute('data-lattice-shine'), 'celadon');
+
+  const topEdge = layer.querySelector('.is-top');
+  const bottomEdge = layer.querySelector('.is-bottom');
+  assert.equal(topEdge.getAttribute('data-visible'), '1');
+  assert.equal(topEdge.getAttribute('data-tone'), 'alert');
+  assert.equal(topEdge.querySelector('.lt-offscreen-indicator').getAttribute('data-kind'), 'ring');
+  assert.equal(topEdge.querySelector('.lt-offscreen-text').textContent, '1 待确认');
+
+  assert.equal(bottomEdge.getAttribute('data-visible'), '1');
+  assert.equal(bottomEdge.getAttribute('data-tone'), 'unread');
+  assert.equal(bottomEdge.querySelector('.lt-offscreen-indicator').getAttribute('data-kind'), 'dot');
+  assert.equal(bottomEdge.querySelector('.lt-offscreen-text').textContent, '1 未读');
+
+  // 点击下方胶囊应触发平滑滚动定位到 c-below-unread
+  bottomEdge.querySelector('.lt-offscreen-pill').click();
+  assert.ok(lastScrollTo && lastScrollTo.behavior === 'smooth', 'clicking pill should smooth-scroll to offscreen active row');
+
+  // 模拟下方先只有进行中（data-tone="running"，无极光圆点），随后新增未读 -> 切换为未读并触发圆点出现动效
+  summaries['c-below-running'] = {
+    summary: 'Below Running',
+    projectId: 'p1',
+    status: 'CASCADE_RUN_STATUS_RUNNING',
+    lastModifiedTime: '2026-12-30T11:45:00Z',
+  };
+  delete summaries['c-below-unread'];
+  client.render();
+  const rowBelowRunning = rootEl.querySelector('.lt-row-conv[data-lt-id="c-below-running"]');
+  rowBelowRunning.getBoundingClientRect = () => ({ left: 6, top: 460, right: 250, bottom: 488, width: 244, height: 28 });
+  client.render();
+  assert.equal(bottomEdge.getAttribute('data-tone'), 'running');
+  assert.equal(bottomEdge.querySelector('.lt-offscreen-indicator').getAttribute('data-kind'), 'ring');
+  assert.equal(bottomEdge.querySelector('.lt-offscreen-text').textContent, '1 进行中');
+
+  // 同一侧同时出现工作中和未读 -> 优先以未读显示，极光圆环切换为极光圆点
+  summaries['c-below-unread'] = {
+    summary: 'Below Unread',
+    projectId: 'p1',
+    lastModifiedTime: '2026-12-30T11:50:00Z',
+    annotations: { lastUserViewTime: '2026-12-30T11:00:00Z' },
+  };
+  client.render();
+  const rowBelowUnread2 = rootEl.querySelector('.lt-row-conv[data-lt-id="c-below-unread"]');
+  rowBelowUnread2.getBoundingClientRect = () => ({ left: 6, top: 500, right: 250, bottom: 528, width: 244, height: 28 });
+  client.render();
+  assert.equal(bottomEdge.getAttribute('data-tone'), 'unread');
+  assert.equal(bottomEdge.querySelector('.lt-offscreen-indicator').getAttribute('data-kind'), 'dot');
+  assert.equal(bottomEdge.querySelector('.lt-offscreen-text').textContent, '1 未读');
+  assert.ok(
+    String(bottomEdge.querySelector('.lt-offscreen-dot').className || '').includes('is-appearing'),
+    'transition from ring (running) to dot (unread) should trigger dot appear animation'
+  );
+
+  // 未读被清除、仅剩进行中 -> 极光圆点平滑形变回极光圆环
+  delete summaries['c-below-unread'];
+  client.render();
+  assert.equal(bottomEdge.getAttribute('data-tone'), 'running');
+  assert.equal(bottomEdge.querySelector('.lt-offscreen-indicator').getAttribute('data-kind'), 'ring');
+  assert.ok(
+    String(bottomEdge.querySelector('.lt-offscreen-ring').className || '').includes('is-morph-in'),
+    'transition from dot (unread) to ring (running) should trigger ring morph-in animation'
+  );
+
+  // 同一侧同时存在错误与待确认 -> 错误优先于待确认
+  summaries['c-above-error'] = {
+    summary: 'Above Error',
+    projectId: 'p1',
+    status: 'CASCADE_RUN_STATUS_ERROR',
+    lastModifiedTime: '2026-12-30T12:05:00Z',
+  };
+  client.render();
+  const rowAboveErr = rootEl.querySelector('.lt-row-conv[data-lt-id="c-above-error"]');
+  rowAboveErr.getBoundingClientRect = () => ({ left: 6, top: -20, right: 250, bottom: 8, width: 244, height: 28 });
+  client.render();
+  assert.equal(topEdge.getAttribute('data-tone'), 'alert');
+  assert.equal(topEdge.querySelector('.lt-offscreen-indicator').getAttribute('data-kind'), 'dot');
+  assert.equal(topEdge.querySelector('.lt-offscreen-text').textContent, '1 错误');
+
+  // 侧栏收起滑出视口或宽度收缩时，胶囊必须立即同步隐藏，不得滞留
+  const origScrollRect = scrollWrap.getBoundingClientRect;
+  scrollWrap.getBoundingClientRect = () => ({ left: -260, top: 100, right: 0, bottom: 400, width: 260, height: 300 });
+  client.render();
+  assert.equal(layer.hidden, true, 'offscreen layer should hide immediately when sidebar slides out of viewport');
+
+  // 侧栏重新展开回到视口后，胶囊恢复显示
+  scrollWrap.getBoundingClientRect = origScrollRect;
+  client.render();
+  assert.equal(layer.hidden, false, 'offscreen layer should restore when sidebar reopens');
+
+  // 关闭 offscreenHint 开关后应立即隐藏
+  client.applySync({
+    settings: {
+      locale: 'zh-CN',
+      activeConversations: { enabled: true, offscreenHint: false, shinePalette: 'celadon' },
+    },
+  });
+  assert.equal(layer.hidden, true);
+  assert.equal(topEdge.getAttribute('data-visible'), '0');
+  assert.equal(bottomEdge.getAttribute('data-visible'), '0');
+
+  client.teardown();
+  assert.equal(doc.getElementById('agy-lattice-offscreen-layer'), null);
+});

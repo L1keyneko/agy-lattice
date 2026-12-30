@@ -102,6 +102,7 @@ export function createDefaultSettings() {
     activeConversations: {
       shinePalette: 'aurora',
       enabled: true,
+      offscreenHint: true,
       collapsed: false,
       mode: 'recent_pool',
       maxItems: ENGINE_ACTIVE_MAX_DEFAULT,
@@ -241,6 +242,7 @@ export function normalizeSettings(raw) {
     activeConversations: {
       shinePalette,
       enabled: ac.enabled !== false,
+      offscreenHint: ac.offscreenHint !== false,
       collapsed: Boolean(ac.collapsed),
       mode: acMode,
       maxItems,
@@ -1936,7 +1938,15 @@ function maxStatus(a, b) {
   );
   const pa = a?.priority || 0;
   const pb = b?.priority || 0;
-  const winner = pb > pa ? b : a;
+  const winner =
+    pb > pa
+      ? b
+      : pa === pb &&
+          a?.status === ENGINE_STATUS_LEVEL.ERROR_OR_WAITING &&
+          b?.subtype === 'error' &&
+          a?.subtype !== 'error'
+        ? b
+        : a;
   if (!hasRunning) return winner;
   return {
     ...winner,

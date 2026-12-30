@@ -60,7 +60,9 @@ export const DEFAULT_SETTINGS = Object.freeze({
   powerSavingMode: false,
   themePreset: 'native',
   activeConversations: Object.freeze({
+    shinePalette: 'aurora',
     enabled: true,
+    offscreenHint: true,
     collapsed: false,
     mode: 'recent_pool',
     maxItems: ACTIVE_MAX_ITEMS_DEFAULT,

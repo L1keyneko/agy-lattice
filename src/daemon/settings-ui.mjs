@@ -1260,6 +1260,16 @@ export function renderSettingsPageHtml({
             </div>
           </div>
 
+          <div class="lt-row" id="row-active-offscreen-hint">
+            <div class="lt-info">
+              <div class="lt-label" id="lbl-active-offscreen-hint"></div>
+              <div class="lt-desc" id="desc-active-offscreen-hint"></div>
+            </div>
+            <div class="lt-ctrl">
+              <button type="button" class="lt-toggle" id="inp-active-offscreen-hint" role="switch" aria-checked="true"></button>
+            </div>
+          </div>
+
           <div class="lt-row" id="row-active-mode">
             <div class="lt-info">
               <div class="lt-label" id="lbl-active-mode"></div>
@@ -1763,6 +1773,9 @@ export function renderSettingsPageHtml({
       const tglActiveEnabled = bindToggle($('inp-active-enabled'), (v) =>
         saveSettings({ activeConversations: { enabled: v } })
       );
+      const tglActiveOffscreenHint = bindToggle($('inp-active-offscreen-hint'), (v) =>
+        saveSettings({ activeConversations: { offscreenHint: v } })
+      );
       const tglAutoUpdate = bindToggle($('inp-auto-update'), (v) =>
         saveSettings({ updater: { autoUpdate: v } })
       );
@@ -1872,6 +1885,8 @@ export function renderSettingsPageHtml({
         $('desc-shine-palette').textContent = tr('settings.shinePalette.desc');
         $('lbl-active-enabled').textContent = tr('settings.activeEnabled.label');
         $('desc-active-enabled').textContent = tr('settings.activeEnabled.desc');
+        $('lbl-active-offscreen-hint').textContent = tr('settings.activeOffscreenHint.label');
+        $('desc-active-offscreen-hint').textContent = tr('settings.activeOffscreenHint.desc');
         $('lbl-active-mode').textContent = tr('settings.activeMode.label');
         $('desc-active-mode').textContent = tr('settings.activeMode.desc');
         $('lbl-active-max').textContent = tr('settings.activeMaxItems.label');
@@ -1958,6 +1973,7 @@ export function renderSettingsPageHtml({
         const activeMode = ac.mode || 'recent_pool';
         ddShinePalette.setValue(ac.shinePalette || 'aurora');
         tglActiveEnabled.setChecked(activeOn);
+        tglActiveOffscreenHint.setChecked(ac.offscreenHint !== false);
         ddActiveMode.setValue(activeMode);
         const maxInp = $('inp-active-max');
         if (document.activeElement !== maxInp) {
