@@ -1412,17 +1412,16 @@
       menu.open(
         anchor,
         [
-          {
-            icon: 'graph',
-            label: tr('action.viewGraph'),
-            onClick: () => openGraph({ kind: 'domain', spaceId: spaceNode.id }),
-          },
-          { sep: true },
           { icon: 'edit', label: tr('action.rename'), onClick: () => promptRenameSpace(spaceNode) },
           {
             icon: 'stick',
             label: spaceNode.sticked ? tr('action.unstick') : tr('action.stick'),
             onClick: () => dispatchPatch({ type: 'toggleStick', targetType: 'space', id: spaceNode.id }),
+          },
+          {
+            icon: 'graph',
+            label: tr('action.viewGraph'),
+            onClick: () => openGraph({ kind: 'domain', spaceId: spaceNode.id }),
           },
           { sep: true },
           {
