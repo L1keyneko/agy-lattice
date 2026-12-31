@@ -229,9 +229,16 @@
     reset: mp(
       'M440-122q-121-15-200.5-105.5T160-440q0-66 26-126.5T260-672l57 57q-38 34-57.5 79T240-440q0 88 56 155.5T440-202v80Zm80 0v-80q87-16 143.5-83T720-440q0-100-70-170t-170-70h-3l44 44-56 56-140-140 140-140 56 56-44 44h3q134 0 227 93t93 227q0 121-79.5 211.5T520-122Z'
     ),
-    // Material Symbols 400: tune (跨晶键过滤)
+    // Material Symbols 400: tune (跨晶键过滤 / 边栏设置)
     filter: mp(
       'M440-120v-240h80v80h320v80H520v80h-80Zm-320-80v-80h240v80H120Zm160-160v-80H120v-80h160v-80h80v240h-80Zm160-80v-80h400v80H440Zm160-160v-240h80v80h160v80H680v80h-80Zm-480-80v-80h400v80H120Z'
+    ),
+    sidebarCustomize: mp(
+      'M440-120v-240h80v80h320v80H520v80h-80Zm-320-80v-80h240v80H120Zm160-160v-80H120v-80h160v-80h80v240h-80Zm160-80v-80h400v80H440Zm160-160v-240h80v80h160v80H680v80h-80Zm-480-80v-80h400v80H120Z'
+    ),
+    // Material Symbols 400: unarchive (取消归档)
+    unarchive: mp(
+      'M450-290h60v-166l74 74 42-42-146-146-146 146 42 42 74-74v166ZM212.31-140Q182-140 161-161t-21-51.31V-692q0-14 4.88-26.62t13.5-23.23l67.31-81.84q10-12 24.42-18.66 14.43-6.65 29.89-6.65h400q15.46 0 29.89 6.65 14.42 6.66 24.42 18.66l67.31 81.84q8.62 10.61 13.5 23.23Q820-706 820-692v479.69Q820-182 799-161t-51.31 21H212.31ZM208-700h544l-64-78.46q-2.31-2.31-5-3.46-2.69-1.16-6.15-1.16H283.15q-3.46 0-6.15 1.16-2.69 1.15-5 3.46L208-700Zm-8 60v427.69q0 5.39 3.46 8.85t8.85 3.46h535.38q5.39 0 8.85-3.46t3.46-8.85V-640H200Zm280 220Z'
     ),
     // Material Symbols 400: center_focus_strong (适应画布)
     fitView: mp(
@@ -617,6 +624,15 @@
         box.addEventListener('pointerleave', () => scheduleCloseSub());
       }
 
+      const switchRefs = [];
+      const syncSwitches = () => {
+        for (const ref of switchRefs) {
+          const nextChecked = Boolean(ref.item.getChecked ? ref.item.getChecked() : ref.item.checked);
+          ref.btn.setAttribute('aria-checked', nextChecked ? 'true' : 'false');
+          ref.switchEl.setAttribute('data-checked', nextChecked ? '1' : '0');
+        }
+      };
+
       for (const item of items) {
         if (!item) continue;
         if (item.sep) {
@@ -628,17 +644,30 @@
           continue;
         }
         const hasSub = Array.isArray(item.submenu);
+        const isSwitch = item.type === 'switch';
         const isDisabled = Boolean(item.disabled);
+        const initialChecked = isSwitch ? Boolean(item.getChecked ? item.getChecked() : item.checked) : false;
+        const switchEl = isSwitch
+          ? el(
+              doc,
+              'span',
+              'lt-popup-switch',
+              null,
+              { 'aria-hidden': 'true', 'data-checked': initialChecked ? '1' : '0' },
+              [el(doc, 'span', 'lt-popup-switch-thumb')]
+            )
+          : null;
         const btn = el(
           doc,
           'div',
-          `${NATIVE_MENU_ITEM_CLASS}${item.danger ? ' is-danger' : ''}`,
+          `${NATIVE_MENU_ITEM_CLASS}${item.danger ? ' is-danger' : ''}${isSwitch ? ' is-switch' : ''}`,
           null,
           {
-            role: 'menuitem',
+            role: isSwitch ? 'menuitemcheckbox' : 'menuitem',
             tabindex: isDisabled ? null : '-1',
             'aria-disabled': isDisabled ? 'true' : null,
             'data-disabled': isDisabled ? '' : null,
+            'aria-checked': isSwitch ? (initialChecked ? 'true' : 'false') : null,
             'aria-haspopup': hasSub ? 'menu' : null,
             'aria-expanded': hasSub ? 'false' : null,
           },
@@ -646,10 +675,14 @@
             item.icon ? el(doc, 'span', 'lt-popup-icon', null, { 'data-icon': '1' }, [makeIcon(doc, item.icon, 16)]) : null,
             el(doc, 'span', 'lt-popup-label', item.label),
             item.shortcut ? el(doc, 'span', 'lt-popup-shortcut', item.shortcut) : null,
-            item.checked ? el(doc, 'span', 'lt-popup-hint', null, null, [makeIcon(doc, 'check', 14)]) : null,
+            !isSwitch && item.checked ? el(doc, 'span', 'lt-popup-hint', null, null, [makeIcon(doc, 'check', 14)]) : null,
+            switchEl,
             hasSub ? el(doc, 'span', 'lt-popup-hint', null, null, [makeIcon(doc, 'chevronRight', 14)]) : null,
           ]
         );
+        if (isSwitch) {
+          switchRefs.push({ item, btn, switchEl });
+        }
 
         if (!isDisabled) {
           btn.addEventListener('focus', () => setHighlightedItem(box, btn));
@@ -750,6 +783,12 @@
             if (isDisabled) return;
             e.preventDefault();
             e.stopPropagation();
+            if (isSwitch) {
+              const curChecked = Boolean(item.getChecked ? item.getChecked() : btn.getAttribute('aria-checked') === 'true');
+              item.onToggle?.(!curChecked, syncSwitches);
+              syncSwitches();
+              return;
+            }
             closeAll(true);
             try {
               item.onClick?.();

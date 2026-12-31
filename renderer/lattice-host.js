@@ -267,7 +267,11 @@
     return rawName === 'outside of project' && !hasValidFolder;
   }
 
-  function isExcludedHostProject(entry, proj, id) {
+  function isArchivedHostProject(entry, proj) {
+    return Boolean(proj?.archived || entry?.archived);
+  }
+
+  function isExcludedHostProject(entry, proj, id, { includeArchived = false } = {}) {
     const idLower = String(id || '').trim().toLowerCase();
     if (!idLower) return true;
     if (isOutsideOfProjectEntry(entry, proj, idLower)) return true;
@@ -275,8 +279,11 @@
     if (isSidecarHostProject(entry, proj) || Boolean(proj?.isInternal || entry?.isInternal || proj?.isSystem || entry?.isSystem)) {
       return true;
     }
-    // 排除宿主已归档或隐藏的工作区
-    if (Boolean(proj?.archived || entry?.archived || proj?.hidden || entry?.hidden || proj?.isHidden || entry?.isHidden)) {
+    // 排除宿主隐藏的工作区；已归档工作区按 includeArchived 开关决定是否显示
+    if (Boolean(proj?.hidden || entry?.hidden || proj?.isHidden || entry?.isHidden)) {
+      return true;
+    }
+    if (!includeArchived && isArchivedHostProject(entry, proj)) {
       return true;
     }
     return false;
@@ -734,7 +741,7 @@
       return pinnedSet;
     }
 
-    function readProjects() {
+    function readProjects({ includeArchived = false } = {}) {
       probe();
       const result = [];
       const seen = new Set();
@@ -758,7 +765,7 @@
             lastSidecarProjectIds.add(id.toLowerCase());
             continue;
           }
-          if (isExcludedHostProject(entry, proj, id) || seen.has(id)) continue;
+          if (isExcludedHostProject(entry, proj, id, { includeArchived }) || seen.has(id)) continue;
           seen.add(id);
           const pathKeys = [];
           const addKey = (rawUri) => {
@@ -788,6 +795,7 @@
             name: String(proj.name || proj.label || id).trim(),
             pathKeys,
             pinned: pinnedIds.has(id),
+            archived: isArchivedHostProject(entry, proj),
             raw: proj,
           });
         }
@@ -874,7 +882,7 @@
       return unreadMap;
     }
 
-    function readConversations(projects, untitledLabel) {
+    function readConversations(projects, untitledLabel, { includeArchived = false, onlyArchived = false } = {}) {
       probe();
       const projectIdByLower = new Map();
       const pathToProjectId = new Map();
@@ -894,6 +902,7 @@
       hasObservedActiveCid = true;
       const nativeUnreadMap = readNativeUnreadMap();
       const visibleConversations = [];
+      const activePoolConversations = [];
       const allConvIds = [];
       const archivedConvIds = [];
       const seenCids = new Set();
@@ -901,9 +910,10 @@
       for (const [cid, s] of Object.entries(summaries)) {
         if (!cid || !isNotSubOrSystemConversation(s)) continue;
         allConvIds.push(cid);
-        if (!isVisibleConversation(s)) {
+        const archived = !isVisibleConversation(s);
+        if (archived) {
           archivedConvIds.push(cid);
-          continue;
+          if (!includeArchived && !onlyArchived) continue;
         }
         const tm = s.trajectoryMetadata;
         const ann = s.annotations;
@@ -1034,7 +1044,7 @@
         const hostTitle = String(ann?.title || s.summary || s.title || '').trim();
         const effectiveTitle = resolveConversationTitle(cid, hostTitle) || untitledLabel || 'Untitled';
 
-        visibleConversations.push({
+        const convRecord = {
           cascadeId: cid,
           projectId: matchedPid,
           title: effectiveTitle,
@@ -1042,13 +1052,21 @@
           updatedAt,
           unreadAt,
           pinned: Boolean(ann?.pinned),
-          unread,
+          archived,
+          unread: archived ? false : unread,
           running,
           runningSince,
           waitingForConfirmation: waiting,
           hasError: error,
           conversationGroupId: String(ann?.conversationGroupId || ''),
-        });
+        };
+
+        if (!archived) {
+          activePoolConversations.push(convRecord);
+        }
+        if (onlyArchived ? archived : !archived || includeArchived) {
+          visibleConversations.push(convRecord);
+        }
       }
 
       for (const oldCid of prevRunningByCid.keys()) {
@@ -1069,6 +1087,7 @@
 
       return {
         visibleConversations,
+        activePoolConversations,
         allConvIds,
         archivedConvIds,
       };
@@ -1286,6 +1305,133 @@
         for (const cmd of ['addProject', 'projects.add', 'openProjectFolder']) {
           if (safe(() => cs.executeCommand(cmd)) !== undefined) return true;
         }
+      }
+      return false;
+    }
+
+    /**
+     * 唤起 Antigravity 原生右侧面板（Aux Pane）中的 AGY Lattice 侧栏设置视图。
+     * 通过宿主 Redux store 派发 sidePanelV2/setContent + sidePanel/setSidePanelOpen 实现零闪烁秒开。
+     */
+    function openLatticeSettings({ httpPort = 0, settingsUrl = '' } = {}) {
+      probe();
+      const SIDECAR_ID = 'agy-lattice/lattice';
+      const VIEW_PATH = '/settings.html';
+      const TAB_ID = `sidecar__${SIDECAR_ID}__${VIEW_PATH}`;
+      const st = safe(() => store?.getState?.());
+
+      const extractSidecarUrl = (tabObj) => {
+        const sv = tabObj?.content?.sidecarView || tabObj?.tab?.content?.sidecarView;
+        if (!sv || sv.sidecarId !== SIDECAR_ID || !isStr(sv.url) || !sv.url.trim()) return '';
+        const rawUrl = sv.url.trim();
+        if (sv.path === VIEW_PATH || rawUrl.includes('/settings.html')) return rawUrl;
+        return rawUrl.replace(/\/[^/?#]+(?=\?|$)/, VIEW_PATH);
+      };
+
+      const resolveActivePanelCascadeId = () => {
+        const active = getActiveCascadeId();
+        if (active) return active;
+        const fromConv = st?.conversation?.activeCascadeId || st?.conversation?.cascadeId || '';
+        if (isStr(fromConv) && fromConv.trim()) return fromConv.trim();
+        const drafts = st?.sidePanelV2?.draftCascadeIds || st?.sidePanel?.draftCascadeIds;
+        if (isObj(drafts)) {
+          for (const val of Object.values(drafts)) {
+            if (isStr(val) && val.trim()) return val.trim();
+          }
+        }
+        const panes = st?.sidePanelV2?.conversationPanes || st?.sidePanel?.conversationPanes;
+        if (isObj(panes)) {
+          for (const key of Object.keys(panes)) {
+            if (isStr(key) && key.trim()) return key.trim();
+          }
+        }
+        return '';
+      };
+
+      const resolveSidecarSettingsUrl = (targetCascadeId) => {
+        const panes = st?.sidePanelV2?.conversationPanes;
+        const candidates = [];
+        const collectPane = (pane, priority) => {
+          if (!isObj(pane)) return;
+          for (const t of isArr(pane.tabs) ? pane.tabs : []) {
+            const u = extractSidecarUrl(t);
+            if (u) candidates.push({ url: u, priority });
+          }
+          for (const ct of isArr(pane.closedTabs) ? pane.closedTabs : []) {
+            const u = extractSidecarUrl(ct);
+            if (u) candidates.push({ url: u, priority: priority + 1 });
+          }
+        };
+        if (isObj(panes)) {
+          if (targetCascadeId && panes[targetCascadeId]) {
+            collectPane(panes[targetCascadeId], 0);
+          }
+          for (const [cid, pane] of Object.entries(panes)) {
+            if (cid === targetCascadeId) continue;
+            collectPane(pane, 10);
+          }
+        }
+        if (httpPort > 0) {
+          const portTag = `-${httpPort}/`;
+          const exactPort = candidates.find((c) => c.url.includes(portTag));
+          if (exactPort) return exactPort.url;
+          if (isStr(settingsUrl) && settingsUrl.trim()) return settingsUrl.trim();
+          return `http://127.0.0.1:${httpPort}${VIEW_PATH}`;
+        }
+        candidates.sort((a, b) => a.priority - b.priority);
+        if (candidates.length > 0) return candidates[0].url;
+        if (isStr(settingsUrl) && settingsUrl.trim()) return settingsUrl.trim();
+        return '';
+      };
+
+      // 1. 首选：通过宿主 Redux store 精准派发原生 sidePanelV2/setContent + sidePanel/setSidePanelOpen
+      const cascadeId = resolveActivePanelCascadeId();
+      const targetUrl = resolveSidecarSettingsUrl(cascadeId);
+      if (isFn(store?.dispatch) && cascadeId && targetUrl) {
+        const panelScope = { kind: 'cascadeId', cascadeId };
+        safe(() =>
+          store.dispatch({
+            type: 'sidePanelV2/setContent',
+            payload: {
+              panelScope,
+              content: {
+                type: 'sidecarView',
+                sidecarView: {
+                  sidecarId: SIDECAR_ID,
+                  path: VIEW_PATH,
+                  url: targetUrl,
+                  title: 'Lattice Sidebar',
+                },
+              },
+              tabId: TAB_ID,
+            },
+          })
+        );
+        safe(() =>
+          store.dispatch({
+            type: 'sidePanel/setSidePanelOpen',
+            payload: {
+              panelScope,
+              isOpen: true,
+            },
+          })
+        );
+        return true;
+      }
+
+      // 2. 兜底：若插件子菜单项恰好已挂载在 DOM 中，直接点击
+      const submenuItem = qsa(doc, `[data-testid="plugins-submenu-item"][data-sidecar-id="${SIDECAR_ID}"]`).find(
+        (el) => !el.closest?.('[data-lattice-owned="1"]')
+      );
+      if (submenuItem) {
+        safe(() => submenuItem.click());
+        return true;
+      }
+
+      // 3. 兜底：独立浏览器窗口打开本地设置页
+      if (targetUrl && targetUrl.startsWith('http') && isFn(win?.open)) {
+        safe(() => win.open(targetUrl, '_blank', 'noopener,noreferrer'));
+        return true;
       }
       return false;
     }
@@ -2131,6 +2277,17 @@
         register('addProject', pickNativeSvg(addProjBtn), true);
       }
 
+      const customizeBtn =
+        findFirst('[data-testid="sidebar-customize-button"]') ||
+        findFirst('[data-testid="customize-sidebar-button"]') ||
+        findAll('button').find((b) => {
+          const lbl = `${ga(b, 'aria-label') || ''} ${ga(b, 'title') || ''}`.toLowerCase();
+          return lbl.includes('customize sidebar') || lbl.includes('自定义边栏') || lbl.includes('自定义侧边栏');
+        });
+      if (customizeBtn) {
+        register('sidebarCustomize', pickNativeSvg(customizeBtn), true);
+      }
+
       const newConvBtn =
         findFirst('[data-testid="new-conversation-button"]') ||
         findFirst('a[aria-label="New Conversation in Project"]');
@@ -2362,6 +2519,7 @@
         }
       },
       triggerNativeAddProject,
+      openLatticeSettings,
       captureAllNativeProjectCallbacks,
       getNativeProjectCallbacks,
       removeProjectRecord,

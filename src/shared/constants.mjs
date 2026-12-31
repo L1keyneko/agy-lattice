@@ -58,6 +58,8 @@ export const DEFAULT_SETTINGS = Object.freeze({
   showDisclosureIcons: true,
   showCounts: true,
   stickyLevel: 'none',
+  showArchived: false,
+  onlyArchived: false,
   powerSavingMode: false,
   themePreset: 'native',
   activeConversations: Object.freeze({

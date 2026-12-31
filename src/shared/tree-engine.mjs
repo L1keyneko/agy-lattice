@@ -99,6 +99,8 @@ export function createDefaultSettings() {
     showDisclosureIcons: true,
     showCounts: true,
     stickyLevel: 'none',
+    showArchived: false,
+    onlyArchived: false,
     powerSavingMode: false,
     themePreset: 'native',
     activeConversations: {
@@ -234,6 +236,9 @@ export function normalizeSettings(raw) {
 
   const clampNum = (v, lo, hi, def) => Math.min(hi, Math.max(lo, toSafeNum(v, def)));
 
+  const onlyArchived = Boolean(raw.onlyArchived);
+  const showArchived = onlyArchived || Boolean(raw.showArchived);
+
   return {
     schemaVersion: 1,
     enabled: raw.enabled !== false,
@@ -244,6 +249,8 @@ export function normalizeSettings(raw) {
     showDisclosureIcons: raw.showDisclosureIcons !== false,
     showCounts: raw.showCounts !== false,
     stickyLevel,
+    showArchived,
+    onlyArchived,
     powerSavingMode: Boolean(raw.powerSavingMode),
     themePreset,
     activeConversations: {
@@ -2014,11 +2021,14 @@ function buildContainerL3Items({
   sortingMode = 'active',
   searchQueryLower,
   tempExpandedIds,
+  showArchived = false,
+  onlyArchived = false,
 }) {
   const isFree = sortingMode === 'free';
   const l3Index = isFree ? buildOrderIndexMap(l3Order) : null;
   const byTopic = new Map();
-  const visibleTopics = (Array.isArray(topics) ? topics : []).filter((t) => !t.hidden);
+  const includeHiddenTopics = Boolean(showArchived || onlyArchived);
+  const visibleTopics = (Array.isArray(topics) ? topics : []).filter((t) => includeHiddenTopics || !t.hidden);
   for (const t of visibleTopics) {
     byTopic.set(t.id, []);
   }
@@ -2043,6 +2053,7 @@ function buildContainerL3Items({
       unread: Boolean(rawConv.unread),
       hasError: Boolean(rawConv.hasError),
       waitingForConfirmation: Boolean(rawConv.waitingForConfirmation),
+      archived: Boolean(rawConv.archived),
       pinned: false,
       sticked: Boolean(meta.sticked),
       stickOrder: toSafeNum(meta.stickOrder, 0),
@@ -2066,6 +2077,8 @@ function buildContainerL3Items({
   const topicNodes = [];
   for (const t of visibleTopics) {
     const rawChildren = byTopic.get(t.id) || [];
+    if (t.hidden && rawChildren.length === 0) continue;
+    if (onlyArchived && rawChildren.length === 0) continue;
     const topicNameMatched = searchQueryLower ? t.name.toLowerCase().includes(searchQueryLower) : false;
     const filteredChildren = searchQueryLower && !topicNameMatched
       ? rawChildren.filter((c) => c.title.toLowerCase().includes(searchQueryLower))
@@ -2259,6 +2272,8 @@ export function buildSidebarViewModel({
   const settings = normalizeSettings(rawSettings);
   const sortingMode = settings.sorting?.mode === 'free' ? 'free' : 'active';
   const isFree = sortingMode === 'free';
+  const showArchived = Boolean(settings.showArchived || settings.onlyArchived);
+  const onlyArchived = Boolean(settings.onlyArchived);
   const qLower = String(searchQuery || '').trim().toLowerCase();
 
   const projectMap = new Map();
@@ -2271,6 +2286,7 @@ export function buildSidebarViewModel({
       name: String(p.name || p.id),
       pathKeys: Array.isArray(p.pathKeys) ? p.pathKeys : [],
       pinned: Boolean(p.pinned),
+      archived: Boolean(p.archived),
       nativeOrder: i,
     };
     projectMap.set(rec.id, rec);
@@ -2333,7 +2349,13 @@ export function buildSidebarViewModel({
       sortingMode,
       searchQueryLower: projNameMatched ? '' : qLower,
       tempExpandedIds,
+      showArchived,
+      onlyArchived,
     });
+
+    if (onlyArchived && !proj.archived && l3.items.length === 0) {
+      return null;
+    }
 
     if (qLower && !projNameMatched && l3.items.length === 0) {
       return null;
@@ -2357,6 +2379,7 @@ export function buildSidebarViewModel({
       spaceId: state.projectsScope.projectToSpace[proj.id] || '',
       nativeOrder: proj.nativeOrder,
       pinned: Boolean(proj.pinned),
+      archived: Boolean(proj.archived),
       collapsed: Boolean(pm.collapsed),
       effectiveCollapsed,
       searchTempExpanded: hasSearchMatchInside && Boolean(pm.collapsed),
@@ -2451,6 +2474,10 @@ export function buildSidebarViewModel({
       totalConvs += node.totalConvCount;
     }
 
+    if (onlyArchived && builtProjects.length === 0) {
+      continue;
+    }
+
     if (qLower && !spaceNameMatched && builtProjects.length === 0) {
       continue;
     }
@@ -2533,6 +2560,8 @@ export function buildSidebarViewModel({
     sortingMode,
     searchQueryLower: qLower,
     tempExpandedIds,
+    showArchived,
+    onlyArchived,
   });
 
   const projectsSectionCollapsed = qLower ? false : Boolean(state.sectionCollapsed.projects);

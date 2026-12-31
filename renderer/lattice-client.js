@@ -60,6 +60,7 @@
     let destroyed = false;
     let settings = Engine.normalizeSettings(boot.initialPayload?.settings);
     let state = Engine.normalizeState(boot.initialPayload?.state);
+    let sidecarHttpPort = Number(boot.initialPayload?.httpPort) || 0;
     let activePool = toPersistedActivePoolEntries(state.activePool);
     let lastPersistedActivePoolSig = serializeActivePool(activePool);
     let catalogReadyForActivePool = false;
@@ -362,7 +363,7 @@
       return Boolean(res && res.changed);
     }
 
-    function updateSettings(patch) {
+    function updateSettings(patch, { allowWhileMenuOpen = false } = {}) {
       const prevMode = settings.sorting?.mode || 'active';
       settings = Engine.normalizeSettings({
         ...settings,
@@ -381,7 +382,11 @@
         handleSortingModeTransition(prevMode, nextMode);
       }
       syncMotionPaused();
-      scheduleRender(true);
+      if (allowWhileMenuOpen) {
+        render({ allowWhileMenuOpen: true });
+      } else {
+        scheduleRender(true);
+      }
       sendBridge('updateSettings', patch);
     }
 
@@ -1618,6 +1623,42 @@
       };
     }
 
+    function openSidebarCustomizeMenu(anchorEl) {
+      const items = [
+        {
+          icon: 'settings',
+          label: tr('menu.latticeSidebarSettings'),
+          onClick: () => {
+            host.openLatticeSettings?.({ httpPort: sidecarHttpPort, settingsUrl: boot.settingsUrl || '' });
+          },
+        },
+        { sep: true },
+        {
+          type: 'switch',
+          label: tr('menu.showArchived'),
+          getChecked: () => Boolean(settings.showArchived || settings.onlyArchived),
+          onToggle: (next) => {
+            updateSettings(
+              next ? { showArchived: true } : { showArchived: false, onlyArchived: false },
+              { allowWhileMenuOpen: true }
+            );
+          },
+        },
+        {
+          type: 'switch',
+          label: tr('menu.onlyArchived'),
+          getChecked: () => Boolean(settings.onlyArchived),
+          onToggle: (next) => {
+            updateSettings(
+              next ? { showArchived: true, onlyArchived: true } : { onlyArchived: false },
+              { allowWhileMenuOpen: true }
+            );
+          },
+        },
+      ];
+      menu.open(anchorEl, items, null, { mode: 'below' });
+    }
+
     function openConvMenu(conv, anchor, rowEl, { scope = 'projects', projectId = '', topicId = '', fromActiveZone = false, fromGraph = false } = {}) {
       hoverCard.hide();
       const aff = resolveConvAffiliation(conv, { scope, projectId, topicId });
@@ -1836,21 +1877,33 @@
 
       items.push(
         { sep: true },
-        {
-          icon: 'archive',
-          label: tr('action.archive'),
-          shortcut: archiveShortcut,
-          onClick: async () => {
-            const r = await host.archiveConversation(conv.cascadeId);
-            if (r.ok) {
-              toast.show(tr('toast.archivedConv', { name: conv.title || tr('common.untitled') }), {
-                actionLabel: tr('common.undo'),
-                onAction: () => host.unarchiveConversation(conv.cascadeId).then(() => scheduleRender(true)),
-              });
-              scheduleRender(true);
+        conv.archived
+          ? {
+              icon: 'unarchive',
+              label: tr('action.unarchive'),
+              onClick: async () => {
+                const r = await host.unarchiveConversation(conv.cascadeId);
+                if (r.ok) {
+                  toast.show(tr('toast.unarchivedConv', { name: conv.title || tr('common.untitled') }));
+                  scheduleRender(true);
+                }
+              },
             }
-          },
-        },
+          : {
+              icon: 'archive',
+              label: tr('action.archive'),
+              shortcut: archiveShortcut,
+              onClick: async () => {
+                const r = await host.archiveConversation(conv.cascadeId);
+                if (r.ok) {
+                  toast.show(tr('toast.archivedConv', { name: conv.title || tr('common.untitled') }), {
+                    actionLabel: tr('common.undo'),
+                    onAction: () => host.unarchiveConversation(conv.cascadeId).then(() => scheduleRender(true)),
+                  });
+                  scheduleRender(true);
+                }
+              },
+            },
         {
           icon: 'trash',
           label: tr('action.deleteConversation'),
@@ -2309,6 +2362,8 @@
         parts.metaTextEl = null;
       }
 
+      setAttrIfChanged(row, 'data-archived', conv.archived ? '1' : null);
+
       if (fromActiveZone && parts.activeRemoveBtn) {
         const isActiveConv = Engine.resolveConversationStatus(conv).priority > 0;
         const removeLabel = tr('action.removeFromActive');
@@ -2317,8 +2372,13 @@
         setAttrIfChanged(parts.activeRemoveBtn, 'hidden', isActiveConv ? '' : null);
         setAttrIfChanged(row, 'data-no-actions', isActiveConv ? '1' : null);
       } else if (!fromActiveZone && parts.primaryActionBtn) {
-        const wantMode = conv.running ? 'stop' : 'archive';
-        const btnLabel = wantMode === 'stop' ? tr('action.stopRunning') : tr('action.archive');
+        const wantMode = conv.running ? 'stop' : conv.archived ? 'unarchive' : 'archive';
+        const btnLabel =
+          wantMode === 'stop'
+            ? tr('action.stopRunning')
+            : wantMode === 'unarchive'
+              ? tr('action.unarchive')
+              : tr('action.archive');
         setAttrIfChanged(parts.primaryActionBtn, 'aria-label', btnLabel);
         setAttrIfChanged(parts.primaryActionBtn, 'title', btnLabel);
         setAttrIfChanged(parts.primaryActionBtn, 'data-lt-action', wantMode);
@@ -2327,6 +2387,9 @@
           if (wantMode === 'stop') {
             parts.primaryActionBtn.classList?.add('lt-stop-btn');
             parts.primaryActionBtn.replaceChildren(Ui.buildStopFlowIcon(doc, 16));
+          } else if (wantMode === 'unarchive') {
+            parts.primaryActionBtn.classList?.remove('lt-stop-btn');
+            parts.primaryActionBtn.replaceChildren(Ui.makeIcon(doc, 'unarchive', 16));
           } else {
             parts.primaryActionBtn.classList?.remove('lt-stop-btn');
             parts.primaryActionBtn.replaceChildren(Ui.makeIcon(doc, 'archive', 16));
@@ -2382,6 +2445,14 @@
               const r = await host.stopConversation(cur.cascadeId);
               if (r && r.ok === false) toast.show(tr('toast.actionFailed'));
               scheduleRender(true);
+              return;
+            }
+            if (cur.archived) {
+              const r = await host.unarchiveConversation(cur.cascadeId);
+              if (r.ok) {
+                toast.show(tr('toast.unarchivedConv', { name: cur.title || tr('common.untitled') }));
+                scheduleRender(true);
+              }
               return;
             }
             const r = await host.archiveConversation(cur.cascadeId);
@@ -2617,6 +2688,7 @@
       setAttrIfChanged(ref.row, 'data-lt-space-id', spaceId);
       setAttrIfChanged(ref.row, 'data-lt-sticked', projNode.sticked ? '1' : '0');
       setAttrIfChanged(ref.row, 'data-lt-label', projNode.name);
+      setAttrIfChanged(ref.row, 'data-archived', projNode.archived ? '1' : null);
       setAttrIfChanged(ref.row, 'data-unread', projNode.displayIndicator?.status === 'unread' ? '1' : '0');
       setTextIfChanged(ref.titleEl, projNode.name);
       setAttrIfChanged(ref.titleEl, 'title', projNode.name);
@@ -2665,6 +2737,7 @@
           'data-lt-container-key': `project:${projNode.id}`,
           'data-lt-draggable': '1',
           'data-lt-drop-target': '1',
+          'data-archived': projNode.archived ? '1' : null,
           'data-unread': projNode.displayIndicator?.status === 'unread' ? '1' : '0',
         },
         [btn]
@@ -4341,9 +4414,9 @@
       });
     }
 
-    function render() {
+    function render({ allowWhileMenuOpen = false } = {}) {
       if (destroyed || editingKey) return;
-      if (menu.isOpen()) {
+      if (menu.isOpen() && !allowWhileMenuOpen) {
         renderDeferredWhileMenuOpen = true;
         return;
       }
@@ -4371,8 +4444,10 @@
 
       host.captureAllNativeProjectCallbacks();
       syncNativeIcons(null, { rebuildOnChange: false });
-      const { projects, fromHostCatalog } = host.readProjects();
-      const convRead = host.readConversations(projects, tr('common.untitled'));
+      const includeArchived = Boolean(settings.showArchived || settings.onlyArchived);
+      const onlyArchived = Boolean(settings.onlyArchived);
+      const { projects, fromHostCatalog } = host.readProjects({ includeArchived });
+      const convRead = host.readConversations(projects, tr('common.untitled'), { includeArchived, onlyArchived });
       currentCatalog = {
         projects,
         conversations: convRead.visibleConversations,
@@ -4391,11 +4466,14 @@
       if (searchChanged) suppressNextSortAnim = true;
 
       // 2. 更新活跃对话区状态机（冷启动会话摘要未就绪时不覆写持久化记录，变更时原子同步落盘）
-      if (currentCatalog.conversations.length > 0 || currentCatalog.allConvIds.length > 0) {
+      const activePoolSource = Array.isArray(convRead.activePoolConversations)
+        ? convRead.activePoolConversations
+        : currentCatalog.conversations.filter((c) => !c.archived);
+      if (activePoolSource.length > 0 || currentCatalog.conversations.length > 0 || currentCatalog.allConvIds.length > 0) {
         catalogReadyForActivePool = true;
       }
       let activeResult;
-      if (!catalogReadyForActivePool && currentCatalog.conversations.length === 0) {
+      if (!catalogReadyForActivePool && activePoolSource.length === 0) {
         activeResult = {
           pool: activePool,
           allItems: [],
@@ -4407,7 +4485,7 @@
       } else {
         activeResult = Engine.reconcileActivePool({
           prevPool: activePool,
-          conversations: currentCatalog.conversations,
+          conversations: activePoolSource,
           activeCascadeId: activeCid,
           prevActiveCascadeId,
           settings,
@@ -4558,6 +4636,7 @@
                 actions: [
                   Ui.makeIconBtn(doc, 'spaceAdd', 16, tr('action.newSpace'), () => promptCreateSpace()),
                   Ui.makeIconBtn(doc, 'addProject', 16, tr('action.newProject'), (b) => host.triggerNativeAddProject(b)),
+                  Ui.makeIconBtn(doc, 'sidebarCustomize', 16, tr('action.sidebarSettings'), (b) => openSidebarCustomizeMenu(b)),
                 ],
                 refs: nextRefs,
               }),
@@ -4758,6 +4837,7 @@
 
     function applySync(payload) {
       if (destroyed || !payload || typeof payload !== 'object') return false;
+      if (Number(payload.httpPort) > 0) sidecarHttpPort = Number(payload.httpPort);
       const prevMode = lastSortingMode;
       if (payload.state) {
         const incoming = Engine.normalizeState(payload.state);

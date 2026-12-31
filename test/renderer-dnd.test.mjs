@@ -4655,3 +4655,190 @@ test('L0 section headers stick to top on scroll, offset top offscreen hint, and 
 
   client.teardown();
 });
+
+test('L0 Projects sidebar settings menu opens Aux Pane settings and toggles showArchived / onlyArchived with switch controls', () => {
+  const { doc } = createMiniDom();
+  const dispatchedActions = [];
+
+  const win = {
+    document: doc,
+    innerWidth: 1280,
+    innerHeight: 800,
+    location: { pathname: '/c/dc950d09-2073-411f-84e4-f62f7162ada2' },
+    getComputedStyle: () => ({ overflowY: 'visible' }),
+    addEventListener: () => {},
+    removeEventListener: () => {},
+    setTimeout,
+    clearTimeout,
+    setInterval: () => 1,
+    clearInterval: () => {},
+    MutationObserver: class {
+      observe() {}
+      disconnect() {}
+    },
+  };
+
+  const summaries = {
+    'c-active': {
+      summary: 'Active Conv',
+      projectId: 'p1',
+      lastModifiedTime: '2026-12-30T12:00:00Z',
+    },
+    'c-archived': {
+      summary: 'Archived Conv',
+      projectId: 'p1',
+      annotations: { archived: true },
+      lastModifiedTime: '2026-12-29T12:00:00Z',
+    },
+    'c-p2-active': {
+      summary: 'Other Project Conv',
+      projectId: 'p2',
+      lastModifiedTime: '2026-12-30T11:00:00Z',
+    },
+  };
+
+  const bridgePatches = [];
+  const client = mods.client.createLatticeClient({
+    win,
+    doc,
+    mods,
+    boot: {
+      initialPayload: {
+        httpPort: 1096,
+        settings: { locale: 'zh-CN', activeConversations: { enabled: false } },
+        state: {
+          projectsScope: {
+            projectMeta: { p1: { collapsed: false }, p2: { collapsed: false } },
+            topicsByProject: { p1: [{ id: 't-hidden', name: 'Hidden Archived Topic', hidden: true, collapsed: false }] },
+            convToTopic: { 'c-archived': 't-hidden' },
+          },
+        },
+      },
+    },
+    hostStore: {
+      getState: () => ({
+        sidebar: { groupBy: 'projects' },
+        trajectorySummaries: { summaries },
+        sidePanelV2: {
+          conversationPanes: {
+            'dc950d09-2073-411f-84e4-f62f7162ada2': {
+              tabs: [],
+              closedTabs: [
+                {
+                  tab: {
+                    id: 'sidecar__agy-lattice/lattice__/settings.html',
+                    content: {
+                      type: 'sidecarView',
+                      sidecarView: {
+                        sidecarId: 'agy-lattice/lattice',
+                        path: '/settings.html',
+                        url: 'plugin://agy-lattice--lattice-1096/settings.html?token=testtoken',
+                        title: 'Lattice Sidebar',
+                      },
+                    },
+                  },
+                },
+              ],
+            },
+          },
+        },
+      }),
+      dispatch: (action) => {
+        dispatchedActions.push(action);
+        return action;
+      },
+      subscribe: () => () => {},
+    },
+    hostServices: {
+      core: {
+        projectManagementService: {
+          projectsStateProvider: {
+            getState: () => [
+              { id: 'p1', name: 'Project One', projectResources: {} },
+              { id: 'p2', name: 'Project Two', projectResources: {} },
+              { id: 'p-arch', name: 'Archived Project', archived: true, projectResources: {} },
+            ],
+          },
+        },
+      },
+    },
+    sendBridge: (raw) => {
+      bridgePatches.push(JSON.parse(raw));
+    },
+  });
+
+  client.render();
+  const rootEl = doc.getElementById('agy-lattice-root');
+  const projSection = rootEl.querySelector('[data-lt-section="projects"]');
+  const projHead = projSection?.querySelector('.lt-section-head');
+  const actionBtns = projHead?.querySelector('.lt-section-actions')?.querySelectorAll('button') || [];
+  assert.equal(actionBtns.length, 3, 'L0 Projects should have newSpace, newProject, and sidebarSettings buttons');
+  const customizeBtn = actionBtns[2];
+  assert.equal(customizeBtn.getAttribute('title'), '边栏设置');
+
+  // 默认状态：不显示已归档会话与已归档项目
+  assert.ok(rootEl.querySelector('.lt-row-conv[data-lt-id="c-active"]'));
+  assert.equal(rootEl.querySelector('.lt-row-conv[data-lt-id="c-archived"]'), null);
+  assert.equal(rootEl.querySelector('.lt-row-project[data-lt-id="p-arch"]'), null);
+
+  // 点击「边栏设置」按钮打开菜单
+  customizeBtn.click();
+  const popup = doc.body.querySelector('.lt-popup');
+  assert.ok(popup, 'sidebar customize menu should open');
+  assert.equal(popup.children.length, 4, 'menu should have settings item, separator, showArchived, onlyArchived');
+  assert.equal(popup.children[0].querySelector('.lt-popup-label').textContent, 'Lattice 侧栏设置');
+  assert.equal(popup.children[1].getAttribute('role'), 'separator');
+  assert.equal(popup.children[2].querySelector('.lt-popup-label').textContent, '显示已归档');
+  assert.equal(popup.children[2].getAttribute('role'), 'menuitemcheckbox');
+  assert.equal(popup.children[2].getAttribute('aria-checked'), 'false');
+  assert.ok(popup.children[2].querySelector('.lt-popup-switch'));
+  assert.equal(popup.children[3].querySelector('.lt-popup-label').textContent, '仅显示已归档');
+  assert.equal(popup.children[3].getAttribute('role'), 'menuitemcheckbox');
+  assert.equal(popup.children[3].getAttribute('aria-checked'), 'false');
+
+  // 开启「显示已归档」：菜单保持打开，侧栏立即显示已归档会话（含隐藏主题）与已归档项目
+  popup.children[2].click();
+  assert.ok(doc.body.querySelector('.lt-popup'), 'toggling switch should keep menu open');
+  assert.equal(popup.children[2].getAttribute('aria-checked'), 'true');
+  assert.equal(popup.children[3].getAttribute('aria-checked'), 'false');
+  assert.ok(rootEl.querySelector('.lt-row-conv[data-lt-id="c-active"]'));
+  const archConvRow = rootEl.querySelector('.lt-row-conv[data-lt-id="c-archived"]');
+  assert.ok(archConvRow, 'archived conv should become visible when showArchived is on');
+  assert.equal(archConvRow.getAttribute('data-archived'), '1');
+  assert.equal(archConvRow.querySelector('[data-lt-action]')?.getAttribute('data-lt-action'), 'unarchive');
+  assert.ok(rootEl.querySelector('.lt-row-project[data-lt-id="p-arch"]'));
+
+  // 开启「仅显示已归档」：仅保留已归档项，隐藏未归档会话与无归档项的 Project Two
+  popup.children[3].click();
+  assert.equal(popup.children[2].getAttribute('aria-checked'), 'true');
+  assert.equal(popup.children[3].getAttribute('aria-checked'), 'true');
+  assert.equal(rootEl.querySelector('.lt-row-conv[data-lt-id="c-active"]'), null);
+  assert.equal(rootEl.querySelector('.lt-row-project[data-lt-id="p2"]'), null);
+  assert.ok(rootEl.querySelector('.lt-row-conv[data-lt-id="c-archived"]'));
+  assert.ok(rootEl.querySelector('.lt-row-project[data-lt-id="p-arch"]'));
+
+  // 关闭「显示已归档」：联动关闭「仅显示已归档」，侧栏恢复只显示未归档项
+  popup.children[2].click();
+  assert.equal(popup.children[2].getAttribute('aria-checked'), 'false');
+  assert.equal(popup.children[3].getAttribute('aria-checked'), 'false');
+  assert.ok(rootEl.querySelector('.lt-row-conv[data-lt-id="c-active"]'));
+  assert.equal(rootEl.querySelector('.lt-row-conv[data-lt-id="c-archived"]'), null);
+
+  // 点击「Lattice 侧栏设置」：关闭菜单并派发原生 sidePanelV2/setContent + sidePanel/setSidePanelOpen 唤起右侧面板
+  popup.children[0].click();
+  assert.equal(doc.body.querySelector('.lt-popup'), null);
+  assert.equal(dispatchedActions.length, 2, 'should dispatch sidePanelV2/setContent and sidePanel/setSidePanelOpen');
+  assert.equal(dispatchedActions[0].type, 'sidePanelV2/setContent');
+  assert.equal(dispatchedActions[0].payload.panelScope.cascadeId, 'dc950d09-2073-411f-84e4-f62f7162ada2');
+  assert.equal(dispatchedActions[0].payload.tabId, 'sidecar__agy-lattice/lattice__/settings.html');
+  assert.equal(
+    dispatchedActions[0].payload.content.sidecarView.url,
+    'plugin://agy-lattice--lattice-1096/settings.html?token=testtoken'
+  );
+  assert.equal(dispatchedActions[1].type, 'sidePanel/setSidePanelOpen');
+  assert.equal(dispatchedActions[1].payload.isOpen, true);
+
+  assert.ok(bridgePatches.some((p) => p.type === 'updateSettings' && p.payload?.onlyArchived === true));
+
+  client.teardown();
+});

@@ -100,10 +100,12 @@ export function createLatticeDaemon({
 
   function getFullPayload() {
     const snap = store.getSnapshot();
+    const boundPort = httpServer ? Number(httpServer.getAddress()?.port) || 0 : 0;
     return {
       pluginId: PLUGIN_ID,
       version: currentVersion,
       dataDir: snap.dataDir,
+      httpPort: boundPort,
       settings: snap.settings,
       state: snap.state,
       hostMeta,
