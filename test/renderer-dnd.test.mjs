@@ -2696,6 +2696,7 @@ test('L2 project menu order, Pin Project action, Playlist Add icon, and zh-CN Pr
   const zhDict = mods.i18n.MESSAGES['zh-CN'];
   const allowedWorkspaceKeys = new Set([
     'settings.freeFloat.projects',
+    'settings.stickyLevel.project',
     'toast.spaceDeleted',
     'toast.invalidCrossScopeDrop',
   ]);
@@ -4068,7 +4069,7 @@ test('Active sessions persist via syncActivePool and survive cold-start empty ca
 
   sidebar.dispatchEvent('scrollend');
   assert.ok(liveTargetRow.querySelector('.lt-locate-sweep'), 'sweep highlight should play once scrollend fires');
-  assert.ok(mods.styles.LATTICE_CSS.includes('scroll-margin-top: 24px;'));
+  assert.ok(mods.styles.LATTICE_CSS.includes('scroll-margin-top: 34px;'));
   assert.ok(mods.styles.LATTICE_CSS.includes('scroll-margin-bottom: 48px;'));
   assert.ok(mods.styles.LATTICE_CSS.includes('@keyframes lt-locate-sweep-flow'));
 
@@ -4468,4 +4469,189 @@ test('Offscreen active hints show top/bottom color-scheme pills, jump with locat
 
   client.teardown();
   assert.equal(doc.getElementById('agy-lattice-offscreen-layer'), null);
+});
+
+test('L0 section headers stick to top on scroll, offset top offscreen hint, and preserve safe top margin on jump', () => {
+  assert.match(
+    mods.styles.LATTICE_CSS,
+    /\.lt-root \.lt-section-head\s*\{[\s\S]*?position:\s*sticky;[\s\S]*?top:\s*0;/,
+    'L0 .lt-root .lt-section-head should use sticky top positioning'
+  );
+  assert.match(
+    mods.styles.LATTICE_CSS,
+    /\.lt-root \.lt-section-head::before\s*\{[\s\S]*?background:\s*var\(--lt-surface-solid\);/,
+    'sticky L0 header should have opaque backdrop mask to prevent scrolling rows bleeding through'
+  );
+
+  const { doc, sidebar } = createMiniDom();
+  const scrollWrap = doc.createElement('div');
+  scrollWrap.scrollHeight = 1200;
+  scrollWrap.clientHeight = 300;
+  scrollWrap.scrollTop = 200;
+  let lastScrollTo = null;
+  scrollWrap.scrollTo = (opts) => {
+    lastScrollTo = opts;
+    if (opts && typeof opts.top === 'number') scrollWrap.scrollTop = opts.top;
+  };
+  scrollWrap.getBoundingClientRect = () => ({ left: 0, top: 100, right: 260, bottom: 400, width: 260, height: 300 });
+  const sidebarParent = sidebar.parentNode;
+  sidebar.remove();
+  scrollWrap.appendChild(sidebar);
+  sidebarParent.appendChild(scrollWrap);
+
+  const win = {
+    document: doc,
+    innerWidth: 1280,
+    innerHeight: 800,
+    location: { pathname: '/' },
+    getComputedStyle: (el) => (el === scrollWrap ? { overflowY: 'auto' } : { overflowY: 'visible' }),
+    addEventListener: () => {},
+    removeEventListener: () => {},
+    setTimeout,
+    clearTimeout,
+    setInterval: () => 1,
+    clearInterval: () => {},
+    MutationObserver: class {
+      observe() {}
+      disconnect() {}
+    },
+  };
+
+  const summaries = {
+    'c-behind-sticky': {
+      summary: 'Behind Sticky Header',
+      projectId: 'p1',
+      status: 'CASCADE_RUN_STATUS_WAITING_FOR_USER',
+      lastModifiedTime: '2026-12-30T12:00:00Z',
+    },
+  };
+
+  const client = mods.client.createLatticeClient({
+    win,
+    doc,
+    mods,
+    boot: {
+      initialPayload: {
+        settings: {
+          locale: 'zh-CN',
+          activeConversations: { enabled: true, offscreenHint: true },
+        },
+        state: {},
+      },
+    },
+    hostStore: {
+      getState: () => ({
+        sidebar: { groupBy: 'projects' },
+        trajectorySummaries: { summaries },
+      }),
+      subscribe: () => () => {},
+    },
+    hostServices: {
+      core: {
+        projectManagementService: {
+          projectsStateProvider: {
+            getState: () => [{ id: 'p1', name: 'Workspace A', projectResources: {} }],
+          },
+        },
+      },
+    },
+    sendBridge: () => {},
+  });
+
+  client.render();
+  const rootEl = doc.getElementById('agy-lattice-root');
+  const projectsSection = rootEl.querySelector('[data-lt-section="projects"]');
+  const projectsHead = projectsSection?.querySelector('.lt-section-head');
+  const rowBehind = rootEl.querySelector('.lt-row-conv[data-lt-id="c-behind-sticky"]');
+  assert.ok(projectsHead && rowBehind);
+
+  // 模拟 Projects L0 行吸顶在滚动容器顶部（top: 100..128），而会话行正好滑入其背后（top: 100..128）
+  projectsHead.getBoundingClientRect = () => ({ left: 6, top: 100, right: 254, bottom: 128, width: 248, height: 28 });
+  rowBehind.getBoundingClientRect = () => ({ left: 6, top: 100, right: 254, bottom: 128, width: 248, height: 28 });
+
+  client.render();
+
+  const layer = doc.getElementById('agy-lattice-offscreen-layer');
+  const topEdge = layer.querySelector('.is-top');
+  assert.equal(layer.hidden, false);
+  assert.equal(topEdge.getAttribute('data-visible'), '1', 'row hidden behind sticky L0 header should trigger top offscreen hint');
+  assert.equal(topEdge.style.top, '28px', 'top offscreen pill should sit below sticky L0 header');
+
+  // 点击顶部离屏胶囊定位时，应滚动到 sticky L0 行下方并保留安全间距（top >= 100 + 28 + 6 = 134，故 delta = 100 - 134 = -34）
+  topEdge.querySelector('.lt-offscreen-pill').click();
+  assert.ok(lastScrollTo && lastScrollTo.behavior === 'smooth');
+  assert.equal(lastScrollTo.top, 166, 'scrollRowIntoSafeView should clear sticky L0 header height plus breathing room');
+
+  // 切换到 L3 主题吸顶（stickyLevel: 'topic'），L0 + L1 + L2 + L3 级联吸顶均应生效
+  assert.match(
+    mods.styles.LATTICE_CSS,
+    /\.lt-root:is\(\[data-lattice-sticky="space"\], \[data-lattice-sticky="project"\], \[data-lattice-sticky="topic"\]\)\s*\.lt-row-space:has\(> \.lt-row-btn\[aria-expanded="true"\]\)/
+  );
+  assert.match(
+    mods.styles.LATTICE_CSS,
+    /\.lt-root:is\(\[data-lattice-sticky="project"\], \[data-lattice-sticky="topic"\]\)\s*\.lt-row-project:has\(> \.lt-row-btn\[aria-expanded="true"\]\)/
+  );
+  assert.match(
+    mods.styles.LATTICE_CSS,
+    /\.lt-root\[data-lattice-sticky="topic"\]\s*\.lt-row-topic:has\(> \.lt-row-btn\[aria-expanded="true"\]\)/
+  );
+
+  client.applySync({
+    settings: {
+      locale: 'zh-CN',
+      stickyLevel: 'topic',
+      activeConversations: { enabled: true, offscreenHint: true },
+    },
+    state: {
+      projectsScope: {
+        spaces: [{ id: 'sp1', name: 'Space 1', order: 0, collapsed: false }],
+        projectToSpace: { p1: 'sp1' },
+        projectMeta: { p1: { collapsed: false } },
+        topicsByProject: { p1: [{ id: 't1', name: 'Topic 1', order: 0, collapsed: false }] },
+        convToTopic: { 'c-behind-sticky': 't1' },
+      },
+    },
+  });
+  assert.equal(rootEl.getAttribute('data-lattice-sticky'), 'topic');
+
+  const projSec2 = rootEl.querySelector('[data-lt-section="projects"]');
+  const l0Head2 = projSec2?.querySelector('.lt-section-head');
+  const l1Space = rootEl.querySelector('.lt-row-space[data-lt-id="sp1"]');
+  const l2Project = rootEl.querySelector('.lt-row-project[data-lt-id="p1"]');
+  const l3Topic = rootEl.querySelector('.lt-row-topic[data-lt-id="t1"]');
+  const convInTopic = rootEl.querySelector('.lt-row-conv[data-lt-id="c-behind-sticky"]');
+  assert.ok(l0Head2 && l1Space && l2Project && l3Topic && convInTopic);
+
+  // 模拟 L0 (100..128) + L1 (128..156) + L2 (156..184) + L3 (184..212) 级联吸顶（总计 112px）
+  l0Head2.getBoundingClientRect = () => ({ left: 6, top: 100, right: 254, bottom: 128, width: 248, height: 28 });
+  l1Space.getBoundingClientRect = () => ({ left: 6, top: 128, right: 254, bottom: 156, width: 248, height: 28 });
+  l2Project.getBoundingClientRect = () => ({ left: 20, top: 156, right: 254, bottom: 184, width: 234, height: 28 });
+  l3Topic.getBoundingClientRect = () => ({ left: 34, top: 184, right: 254, bottom: 212, width: 220, height: 28 });
+  // 会话行滑入 L3 吸顶行背后（184..212）
+  convInTopic.getBoundingClientRect = () => ({ left: 48, top: 184, right: 254, bottom: 212, width: 206, height: 28 });
+
+  scrollWrap.scrollTop = 260;
+  lastScrollTo = null;
+  client.render();
+
+  assert.equal(topEdge.getAttribute('data-visible'), '1');
+  assert.equal(topEdge.style.top, '112px', 'top offscreen pill should clear stacked L0+L1+L2+L3 sticky headers');
+
+  // 模拟真实浏览器中 HTMLCollection（无 .find 方法，仅可迭代）的 children，确保点击离屏跳转不抛 TypeError
+  const toHtmlCollection = (arr) => {
+    const col = { length: arr.length, [Symbol.iterator]: () => arr[Symbol.iterator]() };
+    arr.forEach((item, idx) => { col[idx] = item; });
+    return col;
+  };
+  const spaceNodeEl = l1Space.parentNode;
+  const origSpaceChildren = spaceNodeEl.children;
+  spaceNodeEl.children = toHtmlCollection(origSpaceChildren);
+
+  // 点击顶部离屏胶囊定位时，目标行应滚至 100 + 112 + 6 = 218，delta = 184 - 218 = -34 -> 260 - 34 = 226
+  topEdge.querySelector('.lt-offscreen-pill').click();
+  spaceNodeEl.children = origSpaceChildren;
+  assert.ok(lastScrollTo && lastScrollTo.behavior === 'smooth');
+  assert.equal(lastScrollTo.top, 226, 'scrollRowIntoSafeView should clear stacked L0+L1+L2+L3 sticky headers');
+
+  client.teardown();
 });

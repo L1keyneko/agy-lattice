@@ -1206,6 +1206,14 @@ export function renderSettingsPageHtml({
 
           <div class="lt-row">
             <div class="lt-info">
+              <div class="lt-label" id="lbl-sticky-level"></div>
+              <div class="lt-desc" id="desc-sticky-level"></div>
+            </div>
+            <div class="lt-ctrl" id="ctrl-sticky-level"></div>
+          </div>
+
+          <div class="lt-row">
+            <div class="lt-info">
               <div class="lt-label" id="lbl-guides"></div>
               <div class="lt-desc" id="desc-guides"></div>
             </div>
@@ -1765,6 +1773,17 @@ export function renderSettingsPageHtml({
         (v) => saveSettings({ spacingMode: v })
       );
 
+      const ddStickyLevel = createDropdown(
+        $('ctrl-sticky-level'),
+        [
+          { value: 'none', labelKey: 'settings.stickyLevel.none' },
+          { value: 'space', labelKey: 'settings.stickyLevel.space' },
+          { value: 'project', labelKey: 'settings.stickyLevel.project' },
+          { value: 'topic', labelKey: 'settings.stickyLevel.topic' },
+        ],
+        (v) => saveSettings({ stickyLevel: v })
+      );
+
       const tglEnabled = bindToggle($('inp-enabled'), (v) => saveSettings({ enabled: v }));
       const tglGuides = bindToggle($('inp-guides'), (v) => saveSettings({ showIndentGuides: v }));
       const tglDisclosure = bindToggle($('inp-disclosure'), (v) => saveSettings({ showDisclosureIcons: v }));
@@ -1875,6 +1894,8 @@ export function renderSettingsPageHtml({
         $('desc-disclosure').textContent = tr('settings.disclosureIcons.desc');
         $('lbl-counts').textContent = tr('settings.showCounts.label');
         $('desc-counts').textContent = tr('settings.showCounts.desc');
+        $('lbl-sticky-level').textContent = tr('settings.stickyLevel.label');
+        $('desc-sticky-level').textContent = tr('settings.stickyLevel.desc');
         $('lbl-power-saving').textContent = tr('settings.powerSavingMode.label');
         $('desc-power-saving').textContent = tr('settings.powerSavingMode.desc');
         $('lbl-theme').textContent = tr('settings.themePreset.label');
@@ -1946,6 +1967,7 @@ export function renderSettingsPageHtml({
         ddTheme.refreshLabels();
         ddShinePalette.refreshLabels();
         ddSpacingMode.refreshLabels();
+        ddStickyLevel.refreshLabels();
         ddActiveMode.refreshLabels();
       }
 
@@ -1966,6 +1988,7 @@ export function renderSettingsPageHtml({
         tglGuides.setChecked(s.showIndentGuides !== false);
         tglDisclosure.setChecked(s.showDisclosureIcons !== false);
         tglCounts.setChecked(s.showCounts !== false);
+        ddStickyLevel.setValue(s.stickyLevel || 'none');
         tglPowerSaving.setChecked(Boolean(s.powerSavingMode));
         ddTheme.setValue(s.themePreset || 'native');
 

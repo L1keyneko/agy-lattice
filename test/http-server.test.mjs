@@ -171,7 +171,35 @@ test('Sidecar HTTP server enforces auth token and supports settings, patch, expo
   assert.equal(visJson.ok, true);
   assert.equal(visJson.payload.settings.showDisclosureIcons, false);
   assert.equal(visJson.payload.settings.showCounts, false);
+  assert.equal(visJson.payload.settings.stickyLevel, 'none');
   assert.equal(visJson.payload.settings.powerSavingMode, true);
+
+  // Update stickyLevel to project and reject invalid values back to default
+  const stickyRes = await fetch(`${baseUrl}/api/settings`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'x-lattice-token': token },
+    body: JSON.stringify({ stickyLevel: 'project' }),
+  });
+  const stickyJson = await stickyRes.json();
+  assert.equal(stickyJson.ok, true);
+  assert.equal(stickyJson.payload.settings.stickyLevel, 'project');
+
+  const invalidStickyRes = await fetch(`${baseUrl}/api/settings`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'x-lattice-token': token },
+    body: JSON.stringify({ stickyLevel: 'invalid_level' }),
+  });
+  const invalidStickyJson = await invalidStickyRes.json();
+  assert.equal(invalidStickyJson.ok, true);
+  assert.equal(invalidStickyJson.payload.settings.stickyLevel, 'none');
+
+  // Settings HTML places stickyLevel dropdown directly above indent guides in Appearance
+  const settingsHtmlRes = await fetch(`${baseUrl}/`);
+  const settingsHtmlText = await settingsHtmlRes.text();
+  const spacingIdx = settingsHtmlText.indexOf('id="ctrl-spacing-mode"');
+  const stickyIdx = settingsHtmlText.indexOf('id="ctrl-sticky-level"');
+  const guidesIdx = settingsHtmlText.indexOf('id="inp-guides"');
+  assert.ok(spacingIdx > 0 && stickyIdx > spacingIdx && guidesIdx > stickyIdx, 'stickyLevel should appear directly above indent guides');
 
   // Toggle enabled off -> disables reinject; toggle back on -> succeeds
   const offRes = await fetch(`${baseUrl}/api/settings`, {

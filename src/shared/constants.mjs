@@ -57,6 +57,7 @@ export const DEFAULT_SETTINGS = Object.freeze({
   showIndentGuides: true,
   showDisclosureIcons: true,
   showCounts: true,
+  stickyLevel: 'none',
   powerSavingMode: false,
   themePreset: 'native',
   activeConversations: Object.freeze({

@@ -50,6 +50,7 @@ export function normalizeGithubRepo(raw) {
 const FORBIDDEN = new Set(['__proto__', 'constructor', 'prototype']);
 const VALID_LOCALES = new Set(['auto', 'zh-CN', 'en']);
 const VALID_SPACING_MODES = new Set(['native', 'adaptive', 'compact']);
+const VALID_STICKY_LEVELS = new Set(['none', 'space', 'project', 'topic']);
 const VALID_PRESETS = new Set(['native', 'minimal', 'elevated']);
 const VALID_SHINE_PALETTES = new Set(['aurora', 'starlight', 'celadon', 'mist']);
 const VALID_ACTIVE_MODES = new Set(['recent_pool', 'strict_remove']);
@@ -97,6 +98,7 @@ export function createDefaultSettings() {
     showIndentGuides: true,
     showDisclosureIcons: true,
     showCounts: true,
+    stickyLevel: 'none',
     powerSavingMode: false,
     themePreset: 'native',
     activeConversations: {
@@ -177,6 +179,10 @@ export function normalizeSettings(raw) {
         : base.spacingMode;
   const themePreset =
     typeof raw.themePreset === 'string' && VALID_PRESETS.has(raw.themePreset) ? raw.themePreset : base.themePreset;
+  const stickyLevel =
+    typeof raw.stickyLevel === 'string' && VALID_STICKY_LEVELS.has(raw.stickyLevel)
+      ? raw.stickyLevel
+      : base.stickyLevel;
 
   const ac = isObj(raw.activeConversations) ? raw.activeConversations : {};
   const shinePalette =
@@ -237,6 +243,7 @@ export function normalizeSettings(raw) {
     showIndentGuides: raw.showIndentGuides !== false,
     showDisclosureIcons: raw.showDisclosureIcons !== false,
     showCounts: raw.showCounts !== false,
+    stickyLevel,
     powerSavingMode: Boolean(raw.powerSavingMode),
     themePreset,
     activeConversations: {

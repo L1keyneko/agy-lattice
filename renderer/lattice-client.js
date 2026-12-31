@@ -464,6 +464,10 @@
       const guides = settings.showIndentGuides !== false ? '1' : '0';
       const disclosure = settings.showDisclosureIcons !== false ? '1' : '0';
       const counts = settings.showCounts !== false ? '1' : '0';
+      const stickyLevel =
+        settings.stickyLevel === 'space' || settings.stickyLevel === 'project' || settings.stickyLevel === 'topic'
+          ? settings.stickyLevel
+          : 'none';
       if (node.getAttribute('data-lattice-theme') !== theme) node.setAttribute('data-lattice-theme', theme);
       if (node.getAttribute('data-lattice-shine') !== shinePalette) node.setAttribute('data-lattice-shine', shinePalette);
       if (node.getAttribute('data-lattice-spacing') !== spacingMode) node.setAttribute('data-lattice-spacing', spacingMode);
@@ -471,6 +475,7 @@
       if (node.getAttribute('data-lattice-guides') !== guides) node.setAttribute('data-lattice-guides', guides);
       if (node.getAttribute('data-lattice-disclosure') !== disclosure) node.setAttribute('data-lattice-disclosure', disclosure);
       if (node.getAttribute('data-lattice-counts') !== counts) node.setAttribute('data-lattice-counts', counts);
+      if (node.getAttribute('data-lattice-sticky') !== stickyLevel) node.setAttribute('data-lattice-sticky', stickyLevel);
     }
 
     function releaseTakeover(sidebarEl) {
@@ -3578,6 +3583,14 @@
       return null;
     }
 
+    function getStickyLevelRank() {
+      const lv = settings.stickyLevel;
+      if (lv === 'topic') return 3;
+      if (lv === 'project') return 2;
+      if (lv === 'space') return 1;
+      return 0;
+    }
+
     function scrollRowIntoSafeView(targetRow) {
       if (!targetRow) return;
       const container = findVerticalScrollContainer(targetRow);
@@ -3589,7 +3602,38 @@
         const cRect = container.getBoundingClientRect();
         const rRect = targetRow.getBoundingClientRect();
         if (cRect && rRect && cRect.height > 0 && rRect.height > 0) {
-          const desiredTop = 24;
+          const sectionHead = targetRow.closest?.('.lt-section')?.querySelector?.('.lt-section-head');
+          const headRect =
+            sectionHead && typeof sectionHead.getBoundingClientRect === 'function'
+              ? sectionHead.getBoundingClientRect()
+              : null;
+          let stickyStackHeight = headRect && headRect.height > 0 ? Math.ceil(headRect.height) : 28;
+          const stickyRank = getStickyLevelRank();
+          if (stickyRank > 0) {
+            const levelRankByKind = { space: 1, project: 2, topic: 3 };
+            let cur = targetRow.parentElement || targetRow.parentNode;
+            while (cur && cur !== container && cur !== doc.body) {
+              const cls = String(cur.className || '');
+              if (cls.split(/\s+/).includes('lt-node')) {
+                const directRow = Array.from(cur.children || []).find((ch) =>
+                  String(ch?.className || '').split(/\s+/).includes('lt-row')
+                );
+                if (directRow && directRow !== targetRow) {
+                  const kind = directRow.getAttribute?.('data-lt-kind') || '';
+                  const kRank = levelRankByKind[kind] || 0;
+                  if (kRank > 0 && kRank <= stickyRank) {
+                    const dRect =
+                      typeof directRow.getBoundingClientRect === 'function'
+                        ? directRow.getBoundingClientRect()
+                        : null;
+                    stickyStackHeight += dRect && dRect.height > 0 ? Math.ceil(dRect.height) : 28;
+                  }
+                }
+              }
+              cur = cur.parentElement || cur.parentNode;
+            }
+          }
+          const desiredTop = Math.max(24, stickyStackHeight + 6);
           const desiredBottom = 48; // 避开侧栏下边界约 1.5 行的淡化遮挡区
           const availExtra = Math.max(0, cRect.height - rRect.height);
           const totalDesired = desiredTop + desiredBottom;
@@ -4157,6 +4201,42 @@
       if (style.width !== widthPx) style.width = widthPx;
       if (style.height !== heightPx) style.height = heightPx;
 
+      const stickyRank = getStickyLevelRank();
+      const stickyLayers = [rootEl.querySelectorAll?.('.lt-section-head') || []];
+      const isExpandedStickyRow = (row) =>
+        row?.querySelector?.('.lt-row-btn')?.getAttribute?.('aria-expanded') === 'true';
+      if (stickyRank >= 1) {
+        stickyLayers.push([...(rootEl.querySelectorAll?.('.lt-row-space') || [])].filter(isExpandedStickyRow));
+      }
+      if (stickyRank >= 2) {
+        stickyLayers.push([...(rootEl.querySelectorAll?.('.lt-row-project') || [])].filter(isExpandedStickyRow));
+      }
+      if (stickyRank >= 3) {
+        stickyLayers.push([...(rootEl.querySelectorAll?.('.lt-row-topic') || [])].filter(isExpandedStickyRow));
+      }
+
+      let stickyBottom = cRect.top;
+      const pinnedStickyEls = new Set();
+      for (const candidates of stickyLayers) {
+        let layerBottom = stickyBottom;
+        for (const el of candidates) {
+          if (!el || typeof el.getBoundingClientRect !== 'function') continue;
+          const hRect = el.getBoundingClientRect();
+          if (!hRect || hRect.height <= 0 || hRect.width <= 0) continue;
+          if (hRect.top <= stickyBottom + 2 && hRect.bottom > stickyBottom) {
+            pinnedStickyEls.add(el);
+            layerBottom = Math.max(layerBottom, Math.ceil(hRect.bottom));
+          }
+        }
+        stickyBottom = layerBottom;
+      }
+      const stickyTopInset = Math.max(0, stickyBottom - cRect.top);
+      const topEdgeOffsetPx = `${stickyTopInset}px`;
+      if (st.topEdge?.edgeEl?.style && st.topEdge.edgeEl.style.top !== topEdgeOffsetPx) {
+        st.topEdge.edgeEl.style.top = topEdgeOffsetPx;
+      }
+      const topCutoff = stickyBottom;
+
       const makeBucket = () => ({
         total: 0,
         errorCount: 0,
@@ -4174,6 +4254,7 @@
       const activeEls = rootEl.querySelectorAll?.('[data-lt-indicator-status]') || [];
       for (const el of activeEls) {
         if (!el || typeof el.getBoundingClientRect !== 'function') continue;
+        if (pinnedStickyEls.has(el)) continue;
         const status = el.getAttribute('data-lt-indicator-status');
         const rank = OFFSCREEN_STATUS_RANK[status] || 0;
         if (!rank) continue;
@@ -4182,9 +4263,9 @@
 
         let bucket = null;
         let dist = Infinity;
-        if (rRect.bottom <= cRect.top + 4) {
+        if (rRect.bottom <= topCutoff + 4) {
           bucket = above;
-          dist = cRect.top - rRect.bottom;
+          dist = topCutoff - rRect.bottom;
         } else if (rRect.top >= cRect.bottom - 4) {
           bucket = below;
           dist = rRect.top - cRect.bottom;

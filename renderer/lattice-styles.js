@@ -34,6 +34,7 @@
   --lt-radius-sm: 6px;
   --lt-radius-md: 8px;
   --lt-radius-lg: var(--lt-native-menu-radius, 10px);
+  --lt-l0-h: 26px;
   --lt-row-h: 28px;
   --lt-indent-step: 14px;
   --lt-shine-c1: #48c6ef;
@@ -118,11 +119,12 @@
 
 /* === 间距缩进预设：原生（native，由宿主原生字体/字号/字重/行高完全接管）、适配（adaptive）、紧凑（compact） === */
 [data-lattice-spacing="native"] {
+  --lt-l0-h: 28px;
   --lt-row-h: 32px;
   --lt-indent-step: 14px;
 }
 [data-lattice-spacing="native"] .lt-section-head {
-  height: 28px;
+  height: var(--lt-l0-h, 28px);
 }
 [data-lattice-spacing="native"] .lt-section-toggle {
   font-size: 12px;
@@ -323,13 +325,104 @@
   align-items: center;
   justify-content: space-between;
   gap: 4px;
-  height: 26px;
+  height: var(--lt-l0-h, 26px);
   padding: 0 4px 0 6px;
   border-radius: var(--lt-radius-sm);
   position: relative;
 }
 .lt-section-head:hover {
   background: var(--lt-surface-hover);
+}
+
+/* L0 分区标题（Pinned / Projects / Conversations）在侧栏滑动时始终吸顶显示，不随列表一起滑走 */
+.lt-root .lt-section-head {
+  position: sticky;
+  top: 0;
+  z-index: 12;
+  isolation: isolate;
+}
+.lt-root .lt-section-head::before {
+  content: "";
+  position: absolute;
+  inset: -1px -6px 0;
+  background: var(--lt-surface-solid);
+  z-index: -2;
+  pointer-events: none;
+}
+.lt-root .lt-section-head::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: transparent;
+  z-index: -1;
+  pointer-events: none;
+  transition: background-color 110ms ease;
+}
+.lt-root .lt-section-head:hover {
+  background: transparent;
+}
+.lt-root .lt-section-head:hover::after {
+  background: var(--lt-surface-hover);
+}
+
+/* L1 / L2 / L3 级联吸顶（选择下层层级时，该层级及以上层级依次吸顶；仅展开态生效） */
+.lt-root:is([data-lattice-sticky="space"], [data-lattice-sticky="project"], [data-lattice-sticky="topic"])
+  .lt-row-space:has(> .lt-row-btn[aria-expanded="true"]) {
+  position: sticky;
+  top: var(--lt-l0-h, 26px);
+  z-index: 11;
+  background-color: var(--lt-surface-solid);
+  box-shadow:
+    -64px 0 0 1px var(--lt-surface-solid),
+    16px 0 0 1px var(--lt-surface-solid),
+    0 0 0 1px var(--lt-surface-solid);
+}
+
+.lt-root:is([data-lattice-sticky="project"], [data-lattice-sticky="topic"])
+  .lt-row-project:has(> .lt-row-btn[aria-expanded="true"]) {
+  position: sticky;
+  top: var(--lt-l0-h, 26px);
+  z-index: 10;
+  background-color: var(--lt-surface-solid);
+  box-shadow:
+    -64px 0 0 1px var(--lt-surface-solid),
+    16px 0 0 1px var(--lt-surface-solid),
+    0 0 0 1px var(--lt-surface-solid);
+}
+.lt-root:is([data-lattice-sticky="project"], [data-lattice-sticky="topic"])
+  .lt-section-body > .lt-node > .lt-children > .lt-node > .lt-row-project:has(> .lt-row-btn[aria-expanded="true"]) {
+  top: calc(var(--lt-l0-h, 26px) + var(--lt-row-h, 28px));
+}
+
+.lt-root[data-lattice-sticky="topic"]
+  .lt-row-topic:has(> .lt-row-btn[aria-expanded="true"]) {
+  position: sticky;
+  top: var(--lt-l0-h, 26px);
+  z-index: 9;
+  background-color: var(--lt-surface-solid);
+  box-shadow:
+    -64px 0 0 1px var(--lt-surface-solid),
+    16px 0 0 1px var(--lt-surface-solid),
+    0 0 0 1px var(--lt-surface-solid);
+}
+.lt-root[data-lattice-sticky="topic"]
+  .lt-section-body > .lt-node > .lt-children > .lt-node > .lt-row-topic:has(> .lt-row-btn[aria-expanded="true"]) {
+  top: calc(var(--lt-l0-h, 26px) + var(--lt-row-h, 28px));
+}
+.lt-root[data-lattice-sticky="topic"]
+  .lt-section-body > .lt-node > .lt-children > .lt-node > .lt-children > .lt-node > .lt-row-topic:has(> .lt-row-btn[aria-expanded="true"]) {
+  top: calc(var(--lt-l0-h, 26px) + var(--lt-row-h, 28px) * 2);
+}
+
+/* 吸顶行悬停 / 菜单打开 / 图谱激活时，将半透明高亮叠在实色底上，避免透字 */
+.lt-root:is([data-lattice-sticky="space"], [data-lattice-sticky="project"], [data-lattice-sticky="topic"])
+  .lt-row-space:has(> .lt-row-btn[aria-expanded="true"]):is(:hover, [data-menu-open="1"], [data-graph-active="1"]),
+.lt-root:is([data-lattice-sticky="project"], [data-lattice-sticky="topic"])
+  .lt-row-project:has(> .lt-row-btn[aria-expanded="true"]):is(:hover, [data-menu-open="1"], [data-graph-active="1"]),
+.lt-root[data-lattice-sticky="topic"]
+  .lt-row-topic:has(> .lt-row-btn[aria-expanded="true"]):is(:hover, [data-menu-open="1"], [data-graph-active="1"]) {
+  background: linear-gradient(var(--lt-surface-hover), var(--lt-surface-hover)), var(--lt-surface-solid);
 }
 
 .lt-section-toggle {
@@ -425,7 +518,7 @@
   width: 100%;
   min-height: var(--lt-row-h);
   border-radius: var(--lt-radius-md);
-  scroll-margin-top: 24px;
+  scroll-margin-top: 34px;
   scroll-margin-bottom: 48px;
   transition: background-color 110ms ease, color 110ms ease;
   isolation: isolate;
